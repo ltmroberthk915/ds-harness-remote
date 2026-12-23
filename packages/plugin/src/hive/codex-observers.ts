@@ -35,15 +35,16 @@ interface Observer {
   pending?: Promise<void>
 }
 
-// A different Codex process can project the current turn as completed on
+// A separate App Server can report the current desktop turn as ended on
 // every read, inserting more canonical replies immediately before the same
 // end marker. Append the new messages and move the keyed closing boundary
 // instead of resetting a scrolling reader. Any real correction still resets.
 function lateDesktopReplies(row: Observer, history: History, signature: string[]) {
   const offset = row.signature.length - 1
   const end = history.events.at(-1)
+  const kind = record(end?.reason).kind
   if (offset < 1 || signature.length <= row.signature.length || row.active || history.activeTurnId
-    || end?.type !== 'turn.end' || record(end.reason).kind !== 'completed'
+    || end?.type !== 'turn.end' || (kind !== 'completed' && kind !== 'cancelled')
     || typeof end.seq !== 'number' || typeof end.turn !== 'number') return
   const inserted = history.events.slice(offset, -1)
   const oldSeq = end.seq - inserted.length

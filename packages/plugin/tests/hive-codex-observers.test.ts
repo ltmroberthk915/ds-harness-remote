@@ -51,7 +51,7 @@ function fixture(ledger = new CodexSubmissions(), device = 'phone') {
 }
 
 describe('stock Go conversation follow', () => {
-  it('pushes only late desktop replies before a stable completed marker and restores canonical order on attach', async () => {
+  it.each(['completed', 'cancelled'])('pushes only late desktop replies before a stable %s marker and keeps canonical order', async kind => {
     vi.useFakeTimers()
     const { start, mock, frames, next, send } = fixture()
     const snapshot = (answers: string[], revision: number) => ({
@@ -60,7 +60,7 @@ describe('stock Go conversation follow', () => {
         ...history('question').events,
         ...answers.map((text, i) => ({ type: 'assistant.message', turn: 1, seq: i + 2, time: 1,
           attemptId: String(i), canonical: true, blocks: [{ type: 'text', text }] })),
-        { type: 'turn.end', turn: 1, seq: answers.length + 2, time: 1, reason: { kind: 'completed' } },
+        { type: 'turn.end', turn: 1, seq: answers.length + 2, time: 1, reason: { kind } },
       ],
     })
     mock.readHiveHistory.mockResolvedValue(snapshot(['one'], 1))

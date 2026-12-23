@@ -132,7 +132,7 @@ export class HiveFeeds {
     return true
   }
 
-  // A second desktop process can report more replies in the same completed
+  // A second desktop process can report more replies in the same closed
   // turn. Keep one closing boundary per turn for late joiners and older Go
   // clients, whose transport cursor is independent of the transcript seq.
   appendObserverEvent(name: string, event: unknown) {

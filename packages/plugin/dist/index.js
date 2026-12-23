@@ -144364,7 +144364,7 @@ var HiveFeeds = class {
     }
     return true;
   }
-  // A second desktop process can report more replies in the same completed
+  // A second desktop process can report more replies in the same closed
   // turn. Keep one closing boundary per turn for late joiners and older Go
   // clients, whose transport cursor is independent of the transcript seq.
   appendObserverEvent(name2, event2) {
@@ -145279,7 +145279,8 @@ var safetyReadMs = 3e4;
 function lateDesktopReplies(row, history2, signature) {
   const offset2 = row.signature.length - 1;
   const end = history2.events.at(-1);
-  if (offset2 < 1 || signature.length <= row.signature.length || row.active || history2.activeTurnId || end?.type !== "turn.end" || record5(end.reason).kind !== "completed" || typeof end.seq !== "number" || typeof end.turn !== "number") return;
+  const kind = record5(end?.reason).kind;
+  if (offset2 < 1 || signature.length <= row.signature.length || row.active || history2.activeTurnId || end?.type !== "turn.end" || kind !== "completed" && kind !== "cancelled" || typeof end.seq !== "number" || typeof end.turn !== "number") return;
   const inserted = history2.events.slice(offset2, -1);
   const oldSeq = end.seq - inserted.length;
   if (JSON.stringify({ ...end, seq: oldSeq }) !== row.signature[offset2] || !inserted.every((event2, i) => event2.type === "assistant.message" && event2.canonical === true && event2.turn === end.turn && event2.seq === oldSeq + i) || !row.signature.every((value, i) => i === offset2 || value === signature[i])) return;
