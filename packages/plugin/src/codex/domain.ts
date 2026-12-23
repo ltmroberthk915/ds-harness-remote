@@ -1,3 +1,4 @@
+import { homedir } from 'node:os'
 import { codexTaskName } from '@ds-harness-remote/client-core'
 import type { CodexPermissionPreset } from '@ds-harness-remote/protocol'
 import {
@@ -42,15 +43,16 @@ import { dispatchCodexRpcCall, type CodexRpcContext } from './rpc-handlers.js'
 import {
   accountCanRun, buildAttentionSessionInfo, canTryNextBinary, codexThreadMeta, errorCode,
   extractThreadId, extractTurnId, goalRetainsThread, isActiveGoal, isRecord, isResponseTooLargeError,
-  isRetryableCodexStartError, isTerminalThreadStatus, mapAppServerError, maskId, parseCallEnvelope,
+  isRetryableCodexStartError, isTerminalThreadStatus, mapAppServerError, mapCodexImageInputs, maskId, parseCallEnvelope,
   sanitizeCodexInboundParams, type CodexThreadMeta,
 } from './sanitizers.js'
 import { CodexThreadLifecycle } from './thread-lifecycle.js'
-import { CodexWorkspaceAuthorityService } from './workspace-authority.js'
+import { CodexWorkspaceAuthorityService, normalizeCodexPathForCompare } from './workspace-authority.js'
 
 export { codexBinaryCandidates, codexBinaryCandidatesAsync, MAX_BUFFERED_CODEX_FRAMES }
 
 const MAX_THREAD_META_ENTRIES = 256
+const queueUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const DEFAULT_RESTART_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 15_000] as const
 
 type AppServerFactory = (binary: string, logger: SafeLogger) => CodexAppServerLike
@@ -74,6 +76,7 @@ export class CodexRemoteDomain {
   private readonly threadMeta = new Map<string, CodexThreadMeta>()
   private readonly pendingTaskNames = new Map<string, symbol>()
   private readonly inboundChains = new Map<string, Promise<void>>()
+  private readonly hiveQueueWrites = new Set<string>()
   private readonly pendingRequestThreads = new Map<string | number, { id: string | number; threadId: string }>()
   private readonly workspaceAuthority: CodexWorkspaceAuthorityService
   private readonly drafts = new CodexDrafts()
@@ -325,6 +328,62 @@ export class CodexRemoteDomain {
     const result = await read(thread.path, check)
     check()
     return result
+  }
+
+  // Private paired Go fallback only. The owning App Server decides when to
+  // consume the queue. Never resume, start or transfer ownership here.
+  async enqueueHivePrompt(
+    connectionId: string, peer: CodexPeerBridge, threadId: string, cwd: string,
+    clientUserMessageId: string, input: unknown[], current: () => boolean,
+  ): Promise<boolean> {
+    const device = this.peerDeviceIds.get(connectionId)
+    if (!device || device === 'local' || this.peers.get(connectionId) !== peer ||
+      process.env.DSH_GO_OWNER_WATCH !== '1' || !queueUuid.test(threadId) || !queueUuid.test(clientUserMessageId) ||
+      !cwd || cwd === '~' || normalizeCodexPathForCompare(cwd) === normalizeCodexPathForCompare(homedir())) return false
+    // useThread protects against unload, but does not serialize concurrent
+    // callers. Reject a second list/add pair until the first one has settled.
+    if (this.hiveQueueWrites.has(threadId)) return false
+    this.hiveQueueWrites.add(threadId)
+    let attempted = false
+    try {
+      const check = this.captureCallScope(connectionId)
+      const ready = () => {
+        check()
+        return process.env.DSH_GO_OWNER_WATCH === '1' && current() &&
+          !this.approvalsAndTurns.getTurnOwner(threadId) && !this.approvalsAndTurns.hasPendingApprovalForThread(threadId)
+      }
+      const parsed = parseCodexCall('turn/start', { threadId, input })
+      const blocks = mapCodexImageInputs(parsed.params).input as Record<string, unknown>[]
+      const normalized = blocks.map(block => block.type === 'text'
+        ? { type: 'text', text: block.text, text_elements: [] }
+        : { type: 'image', url: block.url })
+      return await this.useThread(threadId, async () => {
+        if (!ready()) return false
+        const { thread } = await this.rpcContext.workspaceAuthority.readKnownThread(threadId)
+        if (!ready() || thread.id !== threadId || thread.cwd !== cwd ||
+          thread.archived || thread.historyOnly || thread.readOnly) return false
+        const page = await this.callUpstream('thread/queue/list', { threadId, limit: 2 }, 3_000)
+        if (!ready() || !isRecord(page) || !Array.isArray(page.data) || page.nextCursor != null) return false
+        if (page.data.length) {
+          return page.data.length === 1 && isRecord(page.data[0]) && page.data[0].clientUserMessageId === clientUserMessageId
+        }
+        // An add timeout is ambiguous. Never turn it into a retryable rejection.
+        attempted = true
+        const result = await this.callUpstream('thread/queue/add', { threadId, clientUserMessageId, input: normalized }, 5_000)
+        check()
+        const receipt = isRecord(result) ? result.queuedSubmission : undefined
+        if (!current() || !isRecord(receipt) || receipt.clientUserMessageId !== clientUserMessageId ||
+          typeof receipt.id !== 'string' || !receipt.id) {
+          throw new RpcError('CODEX_QUEUE_UNCONFIRMED', 'Codex queue delivery could not be confirmed.')
+        }
+        return true
+      })
+    } catch (error) {
+      if (attempted) throw error
+      return false
+    } finally {
+      this.hiveQueueWrites.delete(threadId)
+    }
   }
 
   /** Internal Go reader. Discard native tool bodies during pagination. */

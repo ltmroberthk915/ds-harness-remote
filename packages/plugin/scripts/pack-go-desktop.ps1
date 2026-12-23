@@ -1,5 +1,6 @@
 # Run after building the plugin and its workspace dependencies.
 # Keep the opt-in package separate from the checked-in, ordinary upstream build.
+param([switch]$DesktopQueue)
 $ErrorActionPreference = 'Stop'
 $plugin = Split-Path -Parent $PSScriptRoot
 $root = [IO.Path]::GetFullPath((Join-Path $plugin '../..'))
@@ -12,7 +13,9 @@ Push-Location $plugin
 try {
   node scripts/verify-version-sync.mjs
   if ($LASTEXITCODE -ne 0) { throw 'Version verification failed' }
-  node scripts/build-bundles.mjs --go-desktop
+  $options = @('--go-desktop')
+  if ($DesktopQueue) { $options += '--desktop-queue' }
+  node scripts/build-bundles.mjs @options
   if ($LASTEXITCODE -ne 0) { throw 'Desktop bundle failed' }
   pnpm pack --pack-destination $out
   if ($LASTEXITCODE -ne 0) { throw 'Desktop packaging failed' }

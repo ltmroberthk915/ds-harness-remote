@@ -1,4 +1,5 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
+import { safeErrorCode } from '../safe-error.js'
 import { MAX_SECURE_MESSAGE_BYTES } from '@ds-harness-remote/protocol'
 import { NotLive } from './not-live.js'
 import { z } from 'zod'
@@ -103,7 +104,7 @@ const hiveSubscription = z.object({
     }).strict(),
   }).strict(),
 }).strict()
-type Peer = Pick<CodexPeerBridge, 'call' | 'openStream' | 'closeStream' | 'respond'> & Partial<Pick<CodexPeerBridge, 'readHiveHistory' | 'readHivePicture' | 'probeHiveDesktop' | 'hiveRevision'>>
+type Peer = Pick<CodexPeerBridge, 'call' | 'openStream' | 'closeStream' | 'respond'> & Partial<Pick<CodexPeerBridge, 'readHiveHistory' | 'readHivePicture' | 'enqueueHivePrompt' | 'probeHiveDesktop' | 'hiveRevision'>>
 type Claim = NonNullable<ReturnType<CodexObservers['claim']>>
 type AcpPeer = Pick<AcpPeerBridge, 'hasStreamFor' | 'call' | 'callHive' | 'openStream' | 'closeStream' | 'respond'>
 interface Agent { id: string; label: string; acp?: string }
@@ -149,6 +150,7 @@ function goCodexUpdatedAt(value: unknown): number | undefined {
 }
 
 class ModeUnavailable extends Error {}
+class DesktopWriterBusy extends Error {}
 class RoomLimit extends Error {}
 export { NotLive } from './not-live.js'
 
@@ -576,6 +578,31 @@ export class HiveHost {
     return { ...view, capabilities: { ...record(view.capabilities), images: goImageLimits, queues: true } }
   }
 
+  // Explicit build opt-in. The external writer runs the queued prompt with
+  // the original thread's permissions and model, without a second writer.
+  private async enqueueDesktop(req: Extract<z.infer<typeof hiveRequest>, { op: 'submit' }>, feed: string) {
+    const { key, input } = req
+    const scope = this.inputState(key)
+    const current = () => process.env.DSH_GO_DESKTOP_QUEUE === '1' && !!scope && scope.feed === feed && this.inputState(key)?.feed === scope.feed &&
+      this.feeds.ownerWatched(scope.feed) && !this.sessions.has(key) && this.available()
+    if (!scope || !current() || !this.peer.enqueueHivePrompt) {
+      return { accepted: false, reason: '其他 Codex 客户端占用这条对话，消息未发送。请等它释放后重试。' }
+    }
+    const bytes = createHash('sha256').update(JSON.stringify([this.peerDeviceId, key, input.clientMessageId])).digest()
+    bytes[6] = (bytes[6]! & 15) | 0x80
+    bytes[8] = (bytes[8]! & 63) | 0x80
+    const id = [bytes.subarray(0, 4), bytes.subarray(4, 6), bytes.subarray(6, 8),
+      bytes.subarray(8, 10), bytes.subarray(10, 16)].map(b => b.toString('hex')).join('-')
+    let accepted: boolean
+    try {
+      accepted = await this.peer.enqueueHivePrompt(key.slice('codex/'.length), scope.cwd, id, codexInput(input.text, input.images), current)
+    } catch { throw new SubmissionUnknown() }
+    if (!accepted) return { accepted: false, reason: '未发送。电脑端队列已有消息或暂不可用，请检查原对话后再试。' }
+    this.submissions.confirmQueued(this.peerDeviceId, key, input.clientMessageId)
+    this.feeds.wakeOwner(scope.feed)
+    return { accepted: true }
+  }
+
   private submitGo(req: Extract<z.infer<typeof hiveRequest>, { op: 'submit' }>) {
     const scope = this.inputState(req.key)
     const queue = this.submissions.followups
@@ -584,6 +611,9 @@ export class HiveHost {
     }
     if (queue.get(this.peerDeviceId, req.key)) {
       return Promise.resolve({ accepted: false, reason: '已有一条消息在排队，请稍后再发。' })
+    }
+    if (scope?.busy && scope.active && this.observers.has(req.key) && process.env.DSH_GO_DESKTOP_QUEUE === '1') {
+      return this.enqueueDesktop(req, scope.feed)
     }
     if (scope?.busy && req.placement === 'followup') {
       if (!scope.active || !this.feeds.ownerWatched(scope.feed) ||
@@ -611,6 +641,7 @@ export class HiveHost {
       try {
         const result = await this.dispatch({ op: 'submit', key, input: waiting.input }, undefined, waiting.after)
         if (record(result).accepted === true) return
+        warning = string(record(result).reason) ?? warning
       } catch (error) {
         if (error instanceof SubmissionUnknown) warning = '无法确认排队消息是否已送达，请先查看对话，避免重复发送。'
       }
@@ -637,6 +668,7 @@ export class HiveHost {
     let title = string(view.title)
     let turnState: string | undefined
     let pendingId: string | undefined
+    let lastQueued: string | undefined
     let offExpiry: (() => void) | undefined
     const unsubscribe = () => offExpiry?.()
     signal.addEventListener('abort', unsubscribe, { once: true })
@@ -661,6 +693,12 @@ export class HiveHost {
         const scope = this.inputState(key)
         const waiting = scope && this.submissions.followups.get(this.peerDeviceId, key)
         const queuedInput = waiting && scope?.cwd === waiting.cwd ? waiting.input : undefined
+        const claimed = scope && this.submissions.queuedIds(this.peerDeviceId, key)
+        if (claimed?.length && claimed.at(-1) !== lastQueued) {
+          lastQueued = claimed.at(-1)
+          delivered = [{ ...pendingEvent(queuedInput), claimed }, ...delivered]
+          if (!first) delivered.push({ type: 'notice', level: 'info', text: '消息已在电脑端 Codex 排队，按原会话的模型与权限执行。' })
+        }
         if (queuedInput?.clientMessageId !== pendingId) {
           pendingId = queuedInput?.clientMessageId
           offExpiry?.()
@@ -950,7 +988,12 @@ export class HiveHost {
           if (after && history.lastFinishedTurnId !== after) throw new Error('stale-followup')
           if (history.historyOnly || ((forRoom || this.directGo || claim) && history.activeTurnId)) throw new Error('busy')
           if (claim && (!this.directGo || !claim.current() || history.cwd !== claim.cwd)) throw new Error('scope-changed')
-          result = await this.peer.call({ method: 'thread/resume', params: { threadId: sessionId } })
+          try {
+            result = await this.peer.call({ method: 'thread/resume', params: { threadId: sessionId } })
+          } catch (error) {
+            if (claim && safeErrorCode(error) === 'CODEX_THREAD_BUSY') throw new DesktopWriterBusy()
+            throw error
+          }
         }
       } else if (agent.id === 'dsh') {
         const created = await createDsh(this.dsh!, target.cwd, this.lifetime.signal)
@@ -1262,11 +1305,19 @@ export class HiveHost {
         if (req.op === 'mode') throw new ModeUnavailable()
         if (req.op === 'submit') {
           const claim = this.observers.claim(req.key)
-          if (!claim) return { accepted: false, reason: 'busy' }
+          if (!claim) return { accepted: false, reason: process.env.DSH_GO_DESKTOP_QUEUE === '1'
+            ? '当前对话忙或只读，消息未发送。请先检查对话状态。' : 'busy' }
           try {
             session = await this.open(this.agent('codex'),
               { kind: 'resume', sessionId: claim.sessionId, cwd: claim.cwd }, undefined, false, claim, after)
+          } catch (error) {
+            // We have not invoked turn/start. A negative receipt restores
+            // the original text and attachments in the stock Go composer.
+            if (!(error instanceof DesktopWriterBusy)) {
+              return { accepted: false, reason: '未能打开可写的 Codex 对话，消息未发送。请重新进入对话后再试。' }
+            }
           } finally { claim.release() }
+          if (!session) return this.enqueueDesktop(req, claim.feed)
         }
       }
     }

@@ -62,6 +62,33 @@ function titleLine(value: unknown): string | undefined {
 // quoted examples, code fences and ordinary replies containing it are retained.
 const silentHeartbeat = /^\s*<heartbeat>\s*<automation_id>[a-fA-F0-9]{8}-(?:[a-fA-F0-9]{4}-){3}[a-fA-F0-9]{12}<\/automation_id>\s*<decision>DONT_NOTIFY<\/decision>\s*<message>[^<]*<\/message>\s*<\/heartbeat>\s*$/u
 
+const replyOpen = '<send_user_message_question_reply>'
+const replyClose = '</send_user_message_question_reply>'
+
+// Decode only an entire desktop reply, never a quote or code example.
+export function goUserReplyText(text: string): string {
+  const envelope = text.trim()
+  if (!envelope.startsWith(replyOpen) || !envelope.endsWith(replyClose) ||
+    /^(?:[ \t]*\r?\n)*(?: {4}|\t)/u.test(text)) return text
+  const payload = envelope.slice(replyOpen.length, -replyClose.length)
+  const fallback = '已回复提问'
+  let value: unknown
+  try {
+    value = JSON.parse(payload)
+  } catch {
+    // Separate examples with prose between them are not one control message.
+    return payload.includes(replyClose) && payload.includes(replyOpen) ? text : fallback
+  }
+  if (!Array.isArray(value) || !value.length) return fallback
+  return value.map(item => {
+    const { question, answer } = record(item)
+    const lines: string[] = []
+    if (typeof question === 'string' && question.trim()) lines.push('问　' + question)
+    if (typeof answer === 'string' && answer.trim()) lines.push('答　' + answer)
+    return lines.join('\n') || fallback
+  }).join('\n\n')
+}
+
 function isPromptImage(value: unknown): boolean {
   const block = record(value)
   if (block.type === 'localImage') return !!string(block.path)
@@ -123,21 +150,24 @@ function plainText(item: JsonRecord): string {
 
 function visibleText(item: JsonRecord): string {
   const text = plainText(item)
-  return item.type === 'userMessage' ? promptText(text, item.content ?? item.input) : text
+  if (item.type !== 'userMessage' || projectedPrompts.has(item)) return text
+  return promptText(goUserReplyText(text), item.content ?? item.input)
 }
 
 export type GoPictureProjector = (content: unknown) => JsonRecord[]
 
 // Only this host's projector can attach metadata. Never trust an images
 // property from a native item, or retain the image bytes between pages.
-const projectedImages = new WeakMap<JsonRecord, JsonRecord[]>()
+// Mark text-only prompts too, so an answer containing a literal envelope
+// is never interpreted again when the paged reader builds the transcript.
+const projectedPrompts = new WeakMap<JsonRecord, JsonRecord[] | undefined>()
 
 function promptImages(item: JsonRecord, pictures?: GoPictureProjector) {
   if (item.type !== 'userMessage') return
   const content = item.content ?? item.input
   // Array.map(goTextItem) supplies a numeric index as the second argument.
   if (content != null && typeof pictures === 'function') return pictures(content)
-  return projectedImages.get(item)
+  return projectedPrompts.get(item)
 }
 
 // Keep item identity and position for writer replay reconciliation.
@@ -149,7 +179,7 @@ export function goTextItem(item: JsonRecord, pictures?: GoPictureProjector): Jso
   const text = visibleText(item)
   const projected = { type, id, createdAt, text, phase: item.phase, delivery: item.delivery == null ? null : true }
   const images = promptImages(item, pictures)
-  if (images?.length) projectedImages.set(projected, images)
+  if (type === 'userMessage') projectedPrompts.set(projected, images)
   return projected
 }
 
@@ -301,7 +331,7 @@ function projectText(records: readonly { event: NativeEvent }[], hasMore: boolea
           .map(block => string(block.text) ?? '').join('')
       if (!text) continue
       const id = string(message.id) || 'history-' + event.seq
-      events.push(messageEvent(base, user, id, text))
+      events.push(messageEvent(base, user, id, user && !codex ? goUserReplyText(text) : text))
     }
   }
   const bounded = boundedText(events, limit)

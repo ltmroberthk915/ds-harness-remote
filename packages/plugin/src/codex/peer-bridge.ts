@@ -104,6 +104,13 @@ export class CodexPeerBridge {
     return image
   }
 
+  async enqueueHivePrompt(threadId: string, cwd: string, clientUserMessageId: string, input: unknown[],
+    current: () => boolean): Promise<boolean> {
+    if (this.closed) return false
+    return this.domain.enqueueHivePrompt(this.context.connectionId, this, threadId, cwd, clientUserMessageId,
+      input, () => !this.closed && current())
+  }
+
   async readHiveHistory(threadId: string, cwd?: string, limit?: number, prepareResume = false,
     pictures?: import('../hive/history.js').GoPictureProjector) {
     this.requireOpen()

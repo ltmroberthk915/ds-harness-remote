@@ -16,6 +16,14 @@ The script creates a content-addressed tarball under `local-releases` and restor
 
 The explicitly built local variant enables projectless Codex history, read-only archived previews and the DSH_GO_OWNER_WATCH adapter. Ordinary builds retain the original runtime flags. A thread appearing in history does not enable arbitrary workspace access. Home-directory legacy entries and archives stay read-only.
 
+## Sending into a desktop-owned conversation
+
+Use `./packages/plugin/scripts/pack-go-desktop.ps1 -DesktopQueue` only for a paired owner who has opted into execution with the original Codex thread's model and permissions. That thread may have broader permissions than the Go composer displays. The default build leaves this handoff off.
+
+With the switch enabled, an active observer or an explicit writer conflict during resume can hand the ordinary message and its images to the original thread's native queue. The Host verifies the private watch, device, workspace and queue, then confirms the submission ID. The phone receives an acknowledgement and a queue notice. The owning client controls when execution starts. The Host never starts a second turn on a timeout or a lost receipt. If the native queue cannot accept the message before submission, Go can restore the draft.
+
+Desktop question replies appear as complete question and answer pairs in ordinary user bubbles. The private envelope and request identifiers stay off the screen. Quoted markup and code fences are preserved.
+
 ## Private Codex pictures
 
 An attached, writable Codex conversation on the paired Go connection advertises image input. The Host accepts PNG, JPEG and WebP, up to four files and 1 MiB total per prompt. A running turn can have one explicit follow-up per device and conversation. The queue is in memory for up to 15 minutes, with a maximum of 16 entries per Host. It waits for the same turn to complete and the same device to watch the same conversation. An uncertain finish, a changed folder or a restart does not trigger a send.

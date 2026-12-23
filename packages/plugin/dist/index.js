@@ -2278,7 +2278,7 @@ var require_websocket = __commonJS({
     var http2 = __require("http");
     var net2 = __require("net");
     var tls3 = __require("tls");
-    var { randomBytes: randomBytes18, createHash: createHash14 } = __require("crypto");
+    var { randomBytes: randomBytes18, createHash: createHash15 } = __require("crypto");
     var { Duplex, Readable: Readable2 } = __require("stream");
     var { URL: URL2 } = __require("url");
     var PerMessageDeflate2 = require_permessage_deflate();
@@ -2946,7 +2946,7 @@ var require_websocket = __commonJS({
           abortHandshake(websocket, socket, "Invalid Upgrade header");
           return;
         }
-        const digest = createHash14("sha1").update(key + GUID).digest("base64");
+        const digest = createHash15("sha1").update(key + GUID).digest("base64");
         if (res.headers["sec-websocket-accept"] !== digest) {
           abortHandshake(websocket, socket, "Invalid Sec-WebSocket-Accept header");
           return;
@@ -3315,7 +3315,7 @@ var require_websocket_server = __commonJS({
     var EventEmitter3 = __require("events");
     var http2 = __require("http");
     var { Duplex } = __require("stream");
-    var { createHash: createHash14 } = __require("crypto");
+    var { createHash: createHash15 } = __require("crypto");
     var extension3 = require_extension();
     var PerMessageDeflate2 = require_permessage_deflate();
     var subprotocol2 = require_subprotocol();
@@ -3622,7 +3622,7 @@ var require_websocket_server = __commonJS({
           );
         }
         if (this._state > RUNNING) return abortHandshake(socket, 503);
-        const digest = createHash14("sha1").update(key + GUID).digest("base64");
+        const digest = createHash15("sha1").update(key + GUID).digest("base64");
         const headers = [
           "HTTP/1.1 101 Switching Protocols",
           "Upgrade: websocket",
@@ -76903,7 +76903,7 @@ function parseIpv6(value) {
 }
 
 // packages/plugin/src/version.ts
-var PLUGIN_VERSION = "0.6.12-go.12";
+var PLUGIN_VERSION = "0.6.12-go.13";
 
 // packages/plugin/src/server-api.ts
 var TERMINAL_CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/u;
@@ -113136,6 +113136,9 @@ var ControlStatusStream = class {
   }
 };
 
+// packages/plugin/src/codex/domain.ts
+import { homedir as homedir5 } from "node:os";
+
 // packages/plugin/src/detached-approval-budget.ts
 var MAX_DETACHED_APPROVALS = 16;
 var DetachedApprovalBudget = class {
@@ -118919,6 +118922,28 @@ function titleLine(value) {
   return line.slice(0, 256).replace(/[\uD800-\uDBFF]$/, "").trimEnd() || void 0;
 }
 var silentHeartbeat = /^\s*<heartbeat>\s*<automation_id>[a-fA-F0-9]{8}-(?:[a-fA-F0-9]{4}-){3}[a-fA-F0-9]{12}<\/automation_id>\s*<decision>DONT_NOTIFY<\/decision>\s*<message>[^<]*<\/message>\s*<\/heartbeat>\s*$/u;
+var replyOpen = "<send_user_message_question_reply>";
+var replyClose = "</send_user_message_question_reply>";
+function goUserReplyText(text) {
+  const envelope = text.trim();
+  if (!envelope.startsWith(replyOpen) || !envelope.endsWith(replyClose) || /^(?:[ \t]*\r?\n)*(?: {4}|\t)/u.test(text)) return text;
+  const payload = envelope.slice(replyOpen.length, -replyClose.length);
+  const fallback = "\u5DF2\u56DE\u590D\u63D0\u95EE";
+  let value;
+  try {
+    value = JSON.parse(payload);
+  } catch {
+    return payload.includes(replyClose) && payload.includes(replyOpen) ? text : fallback;
+  }
+  if (!Array.isArray(value) || !value.length) return fallback;
+  return value.map((item) => {
+    const { question, answer } = record5(item);
+    const lines2 = [];
+    if (typeof question === "string" && question.trim()) lines2.push("\u95EE\u3000" + question);
+    if (typeof answer === "string" && answer.trim()) lines2.push("\u7B54\u3000" + answer);
+    return lines2.join("\n") || fallback;
+  }).join("\n\n");
+}
 function isPromptImage(value) {
   const block = record5(value);
   if (block.type === "localImage") return !!string4(block.path);
@@ -118970,14 +118995,15 @@ function plainText(item) {
 }
 function visibleText(item) {
   const text = plainText(item);
-  return item.type === "userMessage" ? promptText(text, item.content ?? item.input) : text;
+  if (item.type !== "userMessage" || projectedPrompts.has(item)) return text;
+  return promptText(goUserReplyText(text), item.content ?? item.input);
 }
-var projectedImages = /* @__PURE__ */ new WeakMap();
+var projectedPrompts = /* @__PURE__ */ new WeakMap();
 function promptImages(item, pictures) {
   if (item.type !== "userMessage") return;
   const content = item.content ?? item.input;
   if (content != null && typeof pictures === "function") return pictures(content);
-  return projectedImages.get(item);
+  return projectedPrompts.get(item);
 }
 function goTextItem(item, pictures) {
   const { type, id: id7, createdAt } = item;
@@ -118985,7 +119011,7 @@ function goTextItem(item, pictures) {
   const text = visibleText(item);
   const projected = { type, id: id7, createdAt, text, phase: item.phase, delivery: item.delivery == null ? null : true };
   const images = promptImages(item, pictures);
-  if (images?.length) projectedImages.set(projected, images);
+  if (type === "userMessage") projectedPrompts.set(projected, images);
   return projected;
 }
 function messageParts(text, splitLarge) {
@@ -119129,7 +119155,7 @@ function projectText(records, hasMore, codex = false, limit) {
       const text = codex && user ? visibleText({ type: "userMessage", content: message.content }) : array2(message.content).map(record5).filter((block) => block.type === "text").map((block) => string4(block.text) ?? "").join("");
       if (!text) continue;
       const id7 = string4(message.id) || "history-" + event2.seq;
-      events.push(messageEvent(base, user, id7, text));
+      events.push(messageEvent(base, user, id7, user && !codex ? goUserReplyText(text) : text));
     }
   }
   const bounded = boundedText2(events, limit);
@@ -120127,6 +120153,18 @@ var CodexPeerBridge = class {
     const image = await this.domain.readHivePicture(this.context.connectionId, this, threadId, cwd2, read);
     this.requireOpen();
     return image;
+  }
+  async enqueueHivePrompt(threadId, cwd2, clientUserMessageId, input4, current) {
+    if (this.closed) return false;
+    return this.domain.enqueueHivePrompt(
+      this.context.connectionId,
+      this,
+      threadId,
+      cwd2,
+      clientUserMessageId,
+      input4,
+      () => !this.closed && current()
+    );
   }
   async readHiveHistory(threadId, cwd2, limit, prepareResume = false, pictures) {
     this.requireOpen();
@@ -124010,6 +124048,7 @@ var CodexThreadLifecycle = class {
 
 // packages/plugin/src/codex/domain.ts
 var MAX_THREAD_META_ENTRIES = 256;
+var queueUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 var DEFAULT_RESTART_DELAYS_MS = [1e3, 2e3, 4e3, 8e3, 15e3];
 var CodexRemoteDomain = class {
   constructor(config2, logger2, createAppServer = (binary, targetLogger) => new CodexAppServerClient(binary, targetLogger), restartDelaysMs = DEFAULT_RESTART_DELAYS_MS, turnSilenceTimeoutMs = DEFAULT_TURN_SILENCE_TIMEOUT_MS, onDemandCooldownMs = 3e4, detachedApprovalGraceSec = DEFAULT_DETACHED_APPROVAL_GRACE_SEC, attention, detachedApprovalBudget = new DetachedApprovalBudget(), turnDiff, probeCache) {
@@ -124100,6 +124139,7 @@ var CodexRemoteDomain = class {
   threadMeta = /* @__PURE__ */ new Map();
   pendingTaskNames = /* @__PURE__ */ new Map();
   inboundChains = /* @__PURE__ */ new Map();
+  hiveQueueWrites = /* @__PURE__ */ new Set();
   pendingRequestThreads = /* @__PURE__ */ new Map();
   workspaceAuthority;
   drafts = new CodexDrafts();
@@ -124251,6 +124291,48 @@ var CodexRemoteDomain = class {
     const result = await read(thread.path, check2);
     check2();
     return result;
+  }
+  // Private paired Go fallback only. The owning App Server decides when to
+  // consume the queue. Never resume, start or transfer ownership here.
+  async enqueueHivePrompt(connectionId, peer, threadId, cwd2, clientUserMessageId, input4, current) {
+    const device = this.peerDeviceIds.get(connectionId);
+    if (!device || device === "local" || this.peers.get(connectionId) !== peer || process.env.DSH_GO_OWNER_WATCH !== "1" || !queueUuid.test(threadId) || !queueUuid.test(clientUserMessageId) || !cwd2 || cwd2 === "~" || normalizeCodexPathForCompare(cwd2) === normalizeCodexPathForCompare(homedir5())) return false;
+    if (this.hiveQueueWrites.has(threadId)) return false;
+    this.hiveQueueWrites.add(threadId);
+    let attempted = false;
+    try {
+      const check2 = this.captureCallScope(connectionId);
+      const ready = () => {
+        check2();
+        return process.env.DSH_GO_OWNER_WATCH === "1" && current() && !this.approvalsAndTurns.getTurnOwner(threadId) && !this.approvalsAndTurns.hasPendingApprovalForThread(threadId);
+      };
+      const parsed = parseCodexCall("turn/start", { threadId, input: input4 });
+      const blocks = mapCodexImageInputs(parsed.params).input;
+      const normalized = blocks.map((block) => block.type === "text" ? { type: "text", text: block.text, text_elements: [] } : { type: "image", url: block.url });
+      return await this.useThread(threadId, async () => {
+        if (!ready()) return false;
+        const { thread } = await this.rpcContext.workspaceAuthority.readKnownThread(threadId);
+        if (!ready() || thread.id !== threadId || thread.cwd !== cwd2 || thread.archived || thread.historyOnly || thread.readOnly) return false;
+        const page = await this.callUpstream("thread/queue/list", { threadId, limit: 2 }, 3e3);
+        if (!ready() || !isRecord16(page) || !Array.isArray(page.data) || page.nextCursor != null) return false;
+        if (page.data.length) {
+          return page.data.length === 1 && isRecord16(page.data[0]) && page.data[0].clientUserMessageId === clientUserMessageId;
+        }
+        attempted = true;
+        const result = await this.callUpstream("thread/queue/add", { threadId, clientUserMessageId, input: normalized }, 5e3);
+        check2();
+        const receipt = isRecord16(result) ? result.queuedSubmission : void 0;
+        if (!current() || !isRecord16(receipt) || receipt.clientUserMessageId !== clientUserMessageId || typeof receipt.id !== "string" || !receipt.id) {
+          throw new RpcError("CODEX_QUEUE_UNCONFIRMED", "Codex queue delivery could not be confirmed.");
+        }
+        return true;
+      });
+    } catch (error62) {
+      if (attempted) throw error62;
+      return false;
+    } finally {
+      this.hiveQueueWrites.delete(threadId);
+    }
   }
   /** Internal Go reader. Discard native tool bodies during pagination. */
   async readHiveHistory(connectionId, peer, threadId, cwd2, limit, prepareResume = false, pictures) {
@@ -126678,7 +126760,7 @@ var IsolatedAcpClient = class {
 };
 
 // packages/plugin/src/workspace-file-policy.ts
-import { homedir as homedir5 } from "node:os";
+import { homedir as homedir6 } from "node:os";
 import { isAbsolute as isAbsolute8, parse as parsePath, relative as relative3, sep as pathSeparator } from "node:path";
 function ordinaryUserFile(path) {
   const parts = path.split(pathSeparator);
@@ -126695,7 +126777,7 @@ function userFileReadRoot(path, workspaceRoot, cwd2 = workspaceRoot) {
   };
   if (!outside(workspaceRoot) || !outside(cwd2)) return;
   if (process.platform !== "win32" && !outside("/mnt/data")) return "/mnt/data";
-  const home = homedir5();
+  const home = homedir6();
   if (isAbsolute8(home) && home !== parsePath(home).root) return home;
 }
 
@@ -128239,7 +128321,7 @@ var AcpWorkspaceTools = class {
 // packages/plugin/src/acp/gateway.ts
 import { randomUUID as randomUUID20 } from "node:crypto";
 import { readdir as readdir6, realpath as realpath9, stat as stat10 } from "node:fs/promises";
-import { homedir as homedir8 } from "node:os";
+import { homedir as homedir9 } from "node:os";
 import { basename as basename9, isAbsolute as isAbsolute13, join as join18, relative as relative7, resolve as resolve10 } from "node:path";
 
 // packages/plugin/src/acp/adapters/claude-process.ts
@@ -129230,13 +129312,13 @@ import { access as access5 } from "node:fs/promises";
 import { promises as fs2 } from "node:fs";
 import { join as join15 } from "node:path";
 import { EventEmitter as EventEmitter2 } from "node:events";
-import { homedir as homedir6 } from "node:os";
+import { homedir as homedir7 } from "node:os";
 import { StringDecoder } from "node:string_decoder";
 var READ_CHUNK_BYTES = 64 * 1024;
 var READ_ROUND_BYTES = 1024 * 1024;
 var MAX_WATCHER_LINE_BYTES = 64 * 1024 * 1024;
 var TranscriptWatcher = class extends EventEmitter2 {
-  constructor(conversationId, baseDir = join15(homedir6(), ".gemini/antigravity-cli/brain")) {
+  constructor(conversationId, baseDir = join15(homedir7(), ".gemini/antigravity-cli/brain")) {
     super();
     this.conversationId = conversationId;
     this.baseDir = baseDir;
@@ -131202,7 +131284,7 @@ import { Buffer as Buffer12 } from "node:buffer";
 import { promises as fs3 } from "node:fs";
 import { isAbsolute as isAbsolute12, join as join16, relative as relative6, resolve as resolve9, sep as sep4 } from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
-import { homedir as homedir7 } from "node:os";
+import { homedir as homedir8 } from "node:os";
 import { createRequire as createRequire3 } from "node:module";
 var nodeRequire = createRequire3(import.meta.url);
 var FIRST_LINE_CHUNK_BYTES = 4096;
@@ -131485,7 +131567,7 @@ async function loadTranscriptPage(conversationId, sessionId, options = {}) {
   if (options.beforeSeq !== void 0 && options.beforeSeq <= 0) {
     return { events: [], hasMore: false };
   }
-  const baseDir = options.baseDir ?? join16(homedir7(), ".gemini/antigravity-cli/brain");
+  const baseDir = options.baseDir ?? join16(homedir8(), ".gemini/antigravity-cli/brain");
   const rawMaxMessages = options.maxMessages;
   const limit = typeof rawMaxMessages === "number" && Number.isFinite(rawMaxMessages) ? Math.max(1, Math.min(MAX_TRANSCRIPT_PAGE_MESSAGES, Math.floor(rawMaxMessages))) : DEFAULT_TRANSCRIPT_PAGE_MESSAGES;
   const maxPageBytes = options.maxPageBytes ?? MAX_AGENT_ACP_TRANSFER_BYTES;
@@ -131538,7 +131620,7 @@ async function loadTranscriptPage(conversationId, sessionId, options = {}) {
     await handle?.close().catch(() => void 0);
   }
 }
-async function loadTranscriptEvents(conversationId, sessionId, baseDir = join16(homedir7(), ".gemini/antigravity-cli/brain"), options = {}) {
+async function loadTranscriptEvents(conversationId, sessionId, baseDir = join16(homedir8(), ".gemini/antigravity-cli/brain"), options = {}) {
   options.signal?.throwIfAborted();
   const maxBytes2 = options.maxBytes ?? MAX_AGENT_ACP_TRANSFER_BYTES;
   const readImage = options.readImage ?? readAgyImage;
@@ -131626,7 +131708,7 @@ async function querySqliteJson(dbPath, sql, params = []) {
     return [];
   }
 }
-async function discoverAntigravityWorkspaces(dbPath = join16(homedir7(), ".gemini/antigravity-cli/conversation_summaries.db"), baseDir = join16(homedir7(), ".gemini/antigravity-cli/brain")) {
+async function discoverAntigravityWorkspaces(dbPath = join16(homedir8(), ".gemini/antigravity-cli/conversation_summaries.db"), baseDir = join16(homedir8(), ".gemini/antigravity-cli/brain")) {
   try {
     await fs3.stat(dbPath);
   } catch {
@@ -131687,7 +131769,7 @@ async function readTranscriptSummary(baseDir, conversationId) {
     return void 0;
   }
 }
-async function discoverAntigravitySessions(workspacePath, limit = 30, baseDir = join16(homedir7(), ".gemini/antigravity-cli/brain"), dbPath = join16(homedir7(), ".gemini/antigravity-cli/conversation_summaries.db")) {
+async function discoverAntigravitySessions(workspacePath, limit = 30, baseDir = join16(homedir8(), ".gemini/antigravity-cli/brain"), dbPath = join16(homedir8(), ".gemini/antigravity-cli/conversation_summaries.db")) {
   const requestedWorkspace = workspacePath.trim() === "" ? void 0 : resolve9(workspacePath);
   try {
     await fs3.stat(dbPath);
@@ -135078,7 +135160,7 @@ var AcpRemoteGateway = class {
     return canonical;
   }
   async listDirectory(path) {
-    const home = homedir8();
+    const home = homedir9();
     const target3 = path.trim() === "~" || path.trim() === "" ? home : path.startsWith("~/") ? join18(home, path.slice(2)) : path;
     const canonical = await this.requireExistingDirectory(isAbsolute13(target3) ? target3 : resolve10(target3));
     const names = await readdir6(canonical);
@@ -135256,7 +135338,7 @@ function buildCrumbs(path, home) {
   return crumbs2;
 }
 function cursorBinaryCandidates(configured) {
-  const userHome = homedir8();
+  const userHome = homedir9();
   if (configured === "agy" || configured === "antigravity") {
     return [
       join18(userHome, ".local", "bin", "agy"),
@@ -136751,7 +136833,7 @@ import { basename as basename11, dirname as dirname13 } from "node:path";
 
 // packages/plugin/src/host-log-store.ts
 import { mkdir as mkdir7, open as open7, readFile as readFile10, rename as rename6, rm as rm5, stat as stat11, writeFile as writeFile6 } from "node:fs/promises";
-import { homedir as homedir9 } from "node:os";
+import { homedir as homedir10 } from "node:os";
 import { dirname as dirname10, join as join19 } from "node:path";
 var DEFAULT_MAX_ENTRIES = 1e3;
 var DEFAULT_MAX_FILE_BYTES = 2 * 1024 * 1024;
@@ -136760,7 +136842,7 @@ var MAX_LINE_CHARS = 8192;
 var TAIL_READ_BYTES = 512 * 1024;
 function resolveHostLogPath(options = {}) {
   const env = options.env ?? process.env;
-  const home = env.DSH_HOME || join19(options.homeDirectory ?? homedir9(), ".dsh");
+  const home = env.DSH_HOME || join19(options.homeDirectory ?? homedir10(), ".dsh");
   const rawProfile = options.profile ?? env.DSH_PROFILE ?? "";
   const profileSlug = rawProfile.trim().replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || "host";
   return join19(home, "logs", "ds-harness-remote", `${profileSlug}.log`);
@@ -137019,7 +137101,7 @@ function isEnoent(error62) {
 }
 function safeFsErrorMessage(error62) {
   if (error62 instanceof Error && error62.message.trim().length > 0) {
-    const home = homedir9();
+    const home = homedir10();
     const normalized = home.length > 0 ? error62.message.split(home).join("~") : error62.message;
     return normalized.replace(/[\r\n]+/g, " ").trim();
   }
@@ -141904,13 +141986,13 @@ var NotLive = class extends Error {
 
 // packages/plugin/src/harness-remote-bridge.ts
 import { randomUUID as randomUUID25 } from "node:crypto";
-import { homedir as homedir11 } from "node:os";
+import { homedir as homedir12 } from "node:os";
 import { lstat as lstat8, realpath as realpath12, stat as stat15 } from "node:fs/promises";
 import { dirname as dirname12, isAbsolute as isAbsolute16, join as join23, parse as parse6, relative as relative8, resolve as resolve12, sep as sep5 } from "node:path";
 
 // packages/plugin/src/remote-directory-browser.ts
 import { mkdir as mkdir8, realpath as realpath11, readdir as readdir7, stat as stat14 } from "node:fs/promises";
-import { homedir as homedir10, platform as platform2 } from "node:os";
+import { homedir as homedir11, platform as platform2 } from "node:os";
 import { basename as basename10, dirname as dirname11, isAbsolute as isAbsolute15, join as join22, parse as parse5, resolve as resolve11 } from "node:path";
 var MAX_ENTRIES = 500;
 async function ensureHostWorkspaceDirectory(path) {
@@ -141932,7 +142014,7 @@ async function createHostChildDirectory(parent, name2) {
 }
 async function listRemoteDirectory(path, signal) {
   signal?.throwIfAborted();
-  const home = resolve11(homedir10());
+  const home = resolve11(homedir11());
   const target3 = path === void 0 || path.trim() === "" ? home : resolve11(path);
   if (!isAbsolute15(target3)) throw new Error("The remote directory path must be absolute.");
   const rows = await readdir7(target3, { withFileTypes: true });
@@ -143578,7 +143660,7 @@ var HarnessRemoteBridge = class {
       first2 = await iterator.next();
     } catch (error62) {
       if (!await this.canUseIdleRemoteEvents(error62, signal)) throw error62;
-      yield { type: "ready", clientId: randomUUID25(), host: { home: homedir11() } };
+      yield { type: "ready", clientId: randomUUID25(), host: { home: homedir12() } };
       await new Promise((resolve14) => {
         if (signal.aborted) {
           resolve14();
@@ -144994,7 +145076,7 @@ var CodexWorkspaceBridge = class extends WorkspaceBridge {
 };
 
 // packages/plugin/src/hive/host.ts
-import { randomUUID as randomUUID28 } from "node:crypto";
+import { createHash as createHash14, randomUUID as randomUUID28 } from "node:crypto";
 
 // packages/plugin/src/hive/feed.ts
 import { randomBytes as randomBytes17 } from "node:crypto";
@@ -146613,6 +146695,21 @@ var SubmissionUnknown = class extends Error {
 var CodexSubmissions = class {
   followups = new GoFollowups();
   entries = /* @__PURE__ */ new Map();
+  // An acknowledgement from Codex's native queue is not evidence that a
+  // turn started. Reconcile the phone's pending bubble without a fake turn.
+  confirmQueued(peer, key, message) {
+    const receipt = this.entries.get(JSON.stringify([peer, key, message]));
+    if (receipt) receipt.queued = { peer, key, message };
+  }
+  queuedIds(peer, key) {
+    const ids = [];
+    const now = Date.now();
+    for (const receipt of this.entries.values()) {
+      const item = receipt.queued;
+      if (receipt.expires > now && item?.peer === peer && item.key === key) ids.push(item.message);
+    }
+    return ids.slice(-16);
+  }
   // Only the turn/start reply ties an initiating phone message to a native
   // turn. A desktop notification, matching text or a timeout is insufficient.
   confirm(peer, key, message, turnId) {
@@ -146637,7 +146734,7 @@ var CodexSubmissions = class {
     const now = Date.now();
     for (const [k, receipt2] of this.entries) if (receipt2.expires <= now) this.entries.delete(k);
     const existing = this.entries.get(id7);
-    if (existing) return existing.accepted ? Promise.resolve({ accepted: false, reason: "busy" }) : existing.pending;
+    if (existing) return existing.accepted && !existing.queued ? Promise.resolve({ accepted: false, reason: "busy" }) : existing.pending;
     if (this.entries.size >= 4096) return Promise.resolve({ accepted: false, reason: "busy" });
     const receipt = {
       expires: Infinity,
@@ -146661,7 +146758,7 @@ var CodexSubmissions = class {
 // packages/plugin/src/hive/go-desktop-pictures.ts
 import { createHash as createHash13 } from "node:crypto";
 import { open as open9, realpath as realpath13 } from "node:fs/promises";
-import { homedir as homedir12 } from "node:os";
+import { homedir as homedir13 } from "node:os";
 import { join as join24, relative as relative9, resolve as resolve13 } from "node:path";
 
 // packages/plugin/src/hive/go-pictures.ts
@@ -146773,7 +146870,7 @@ async function* lines(file2, check2) {
 }
 async function rollout(path, threadId) {
   if (typeof path !== "string" || !/^[a-f0-9-]{36}$/i.test(threadId)) return;
-  const sessions = join24(process.env.CODEX_HOME || join24(homedir12(), ".codex"), "sessions");
+  const sessions = join24(process.env.CODEX_HOME || join24(homedir13(), ".codex"), "sessions");
   const valid = (root2, target3) => {
     const name2 = relative9(root2, target3).replaceAll("\\", "/");
     return /^\d{4}\/\d{2}\/\d{2}\/rollout-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-[a-f0-9-]{36}\.jsonl$/i.test(name2) && name2.endsWith("-" + threadId + ".jsonl");
@@ -146996,6 +147093,8 @@ function goCodexUpdatedAt(value) {
   return Math.trunc(value < 1e11 ? value * 1e3 : value);
 }
 var ModeUnavailable = class extends Error {
+};
+var DesktopWriterBusy = class extends Error {
 };
 var RoomLimit = class extends Error {
 };
@@ -147403,6 +147502,36 @@ var HiveHost = class {
     if (typeof view2.key !== "string" || !this.inputState(view2.key)) return view2;
     return { ...view2, capabilities: { ...record5(view2.capabilities), images: goImageLimits, queues: true } };
   }
+  // Explicit build opt-in. The external writer runs the queued prompt with
+  // the original thread's permissions and model, without a second writer.
+  async enqueueDesktop(req, feed) {
+    const { key, input: input4 } = req;
+    const scope3 = this.inputState(key);
+    const current = () => process.env.DSH_GO_DESKTOP_QUEUE === "1" && !!scope3 && scope3.feed === feed && this.inputState(key)?.feed === scope3.feed && this.feeds.ownerWatched(scope3.feed) && !this.sessions.has(key) && this.available();
+    if (!scope3 || !current() || !this.peer.enqueueHivePrompt) {
+      return { accepted: false, reason: "\u5176\u4ED6 Codex \u5BA2\u6237\u7AEF\u5360\u7528\u8FD9\u6761\u5BF9\u8BDD\uFF0C\u6D88\u606F\u672A\u53D1\u9001\u3002\u8BF7\u7B49\u5B83\u91CA\u653E\u540E\u91CD\u8BD5\u3002" };
+    }
+    const bytes = createHash14("sha256").update(JSON.stringify([this.peerDeviceId, key, input4.clientMessageId])).digest();
+    bytes[6] = bytes[6] & 15 | 128;
+    bytes[8] = bytes[8] & 63 | 128;
+    const id7 = [
+      bytes.subarray(0, 4),
+      bytes.subarray(4, 6),
+      bytes.subarray(6, 8),
+      bytes.subarray(8, 10),
+      bytes.subarray(10, 16)
+    ].map((b) => b.toString("hex")).join("-");
+    let accepted;
+    try {
+      accepted = await this.peer.enqueueHivePrompt(key.slice("codex/".length), scope3.cwd, id7, codexInput(input4.text, input4.images), current);
+    } catch {
+      throw new SubmissionUnknown();
+    }
+    if (!accepted) return { accepted: false, reason: "\u672A\u53D1\u9001\u3002\u7535\u8111\u7AEF\u961F\u5217\u5DF2\u6709\u6D88\u606F\u6216\u6682\u4E0D\u53EF\u7528\uFF0C\u8BF7\u68C0\u67E5\u539F\u5BF9\u8BDD\u540E\u518D\u8BD5\u3002" };
+    this.submissions.confirmQueued(this.peerDeviceId, key, input4.clientMessageId);
+    this.feeds.wakeOwner(scope3.feed);
+    return { accepted: true };
+  }
   submitGo(req) {
     const scope3 = this.inputState(req.key);
     const queue = this.submissions.followups;
@@ -147411,6 +147540,9 @@ var HiveHost = class {
     }
     if (queue.get(this.peerDeviceId, req.key)) {
       return Promise.resolve({ accepted: false, reason: "\u5DF2\u6709\u4E00\u6761\u6D88\u606F\u5728\u6392\u961F\uFF0C\u8BF7\u7A0D\u540E\u518D\u53D1\u3002" });
+    }
+    if (scope3?.busy && scope3.active && this.observers.has(req.key) && process.env.DSH_GO_DESKTOP_QUEUE === "1") {
+      return this.enqueueDesktop(req, scope3.feed);
     }
     if (scope3?.busy && req.placement === "followup") {
       if (!scope3.active || !this.feeds.ownerWatched(scope3.feed) || !queue.put(this.peerDeviceId, req.key, scope3.cwd, scope3.active, req.input)) {
@@ -147436,6 +147568,7 @@ var HiveHost = class {
       try {
         const result = await this.dispatch({ op: "submit", key, input: waiting.input }, void 0, waiting.after);
         if (record5(result).accepted === true) return;
+        warning = string4(record5(result).reason) ?? warning;
       } catch (error62) {
         if (error62 instanceof SubmissionUnknown) warning = "\u65E0\u6CD5\u786E\u8BA4\u6392\u961F\u6D88\u606F\u662F\u5426\u5DF2\u9001\u8FBE\uFF0C\u8BF7\u5148\u67E5\u770B\u5BF9\u8BDD\uFF0C\u907F\u514D\u91CD\u590D\u53D1\u9001\u3002";
       }
@@ -147458,6 +147591,7 @@ var HiveHost = class {
     let title = string4(view2.title);
     let turnState;
     let pendingId;
+    let lastQueued;
     let offExpiry;
     const unsubscribe = () => offExpiry?.();
     signal.addEventListener("abort", unsubscribe, { once: true });
@@ -147480,6 +147614,12 @@ var HiveHost = class {
         const scope3 = this.inputState(key);
         const waiting = scope3 && this.submissions.followups.get(this.peerDeviceId, key);
         const queuedInput = waiting && scope3?.cwd === waiting.cwd ? waiting.input : void 0;
+        const claimed = scope3 && this.submissions.queuedIds(this.peerDeviceId, key);
+        if (claimed?.length && claimed.at(-1) !== lastQueued) {
+          lastQueued = claimed.at(-1);
+          delivered = [{ ...pendingEvent(queuedInput), claimed }, ...delivered];
+          if (!first2) delivered.push({ type: "notice", level: "info", text: "\u6D88\u606F\u5DF2\u5728\u7535\u8111\u7AEF Codex \u6392\u961F\uFF0C\u6309\u539F\u4F1A\u8BDD\u7684\u6A21\u578B\u4E0E\u6743\u9650\u6267\u884C\u3002" });
+        }
         if (queuedInput?.clientMessageId !== pendingId) {
           pendingId = queuedInput?.clientMessageId;
           offExpiry?.();
@@ -147756,7 +147896,12 @@ var HiveHost = class {
           if (after && history2.lastFinishedTurnId !== after) throw new Error("stale-followup");
           if (history2.historyOnly || (forRoom || this.directGo || claim2) && history2.activeTurnId) throw new Error("busy");
           if (claim2 && (!this.directGo || !claim2.current() || history2.cwd !== claim2.cwd)) throw new Error("scope-changed");
-          result = await this.peer.call({ method: "thread/resume", params: { threadId: sessionId } });
+          try {
+            result = await this.peer.call({ method: "thread/resume", params: { threadId: sessionId } });
+          } catch (error62) {
+            if (claim2 && safeErrorCode(error62) === "CODEX_THREAD_BUSY") throw new DesktopWriterBusy();
+            throw error62;
+          }
         }
       } else if (agent.id === "dsh") {
         const created = await createDsh(this.dsh, target3.cwd, this.lifetime.signal);
@@ -148065,7 +148210,7 @@ var HiveHost = class {
         if (req.op === "mode") throw new ModeUnavailable();
         if (req.op === "submit") {
           const claim2 = this.observers.claim(req.key);
-          if (!claim2) return { accepted: false, reason: "busy" };
+          if (!claim2) return { accepted: false, reason: process.env.DSH_GO_DESKTOP_QUEUE === "1" ? "\u5F53\u524D\u5BF9\u8BDD\u5FD9\u6216\u53EA\u8BFB\uFF0C\u6D88\u606F\u672A\u53D1\u9001\u3002\u8BF7\u5148\u68C0\u67E5\u5BF9\u8BDD\u72B6\u6001\u3002" : "busy" };
           try {
             session2 = await this.open(
               this.agent("codex"),
@@ -148075,9 +148220,14 @@ var HiveHost = class {
               claim2,
               after
             );
+          } catch (error62) {
+            if (!(error62 instanceof DesktopWriterBusy)) {
+              return { accepted: false, reason: "\u672A\u80FD\u6253\u5F00\u53EF\u5199\u7684 Codex \u5BF9\u8BDD\uFF0C\u6D88\u606F\u672A\u53D1\u9001\u3002\u8BF7\u91CD\u65B0\u8FDB\u5165\u5BF9\u8BDD\u540E\u518D\u8BD5\u3002" };
+            }
           } finally {
             claim2.release();
           }
+          if (!session2) return this.enqueueDesktop(req, claim2.feed);
         }
       }
     }

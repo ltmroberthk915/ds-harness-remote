@@ -2,6 +2,7 @@ import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import type { CodexAppServerLike } from '../src/codex/app-server.js'
+import { CodexApprovalTurnCoordinator } from '../src/codex/approval-turn-coordinator.js'
 import { CodexRemoteDomain } from '../src/codex/domain.js'
 import { goCodexHistory, goCodexThreadHistory, goTextItem, restorePromptIds } from '../src/hive/history.js'
 import { SafeLogger } from '../src/logging.js'
@@ -21,6 +22,7 @@ class HistoryDomain extends CodexRemoteDomain {
 async function withPeer(
   list: (params: Record<string, unknown>) => Promise<unknown>,
   check: (peer: NonNullable<ReturnType<CodexRemoteDomain['createPeer']>>, methods: string[], domain: HistoryDomain) => Promise<void>,
+  queue?: (method: string, params: Record<string, unknown>) => Promise<unknown>,
 ) {
   const methods: string[] = []
   const server: CodexAppServerLike = {
@@ -32,6 +34,7 @@ async function withPeer(
       const params = input as Record<string, unknown>
       if (method === 'account/read') return { account: { type: 'chatgpt' }, requiresOpenaiAuth: false }
       if (method === 'project/list') return { data: [{ id: 'project', name: 'Project', roots: [{ path: cwd }] }] }
+      if (queue && (method === 'thread/read' || method.startsWith('thread/queue/'))) return queue(method, params)
       if (method === 'thread/read') {
         const thread = [project, scratch, legacy].find(item => item.id === params.threadId)
         return { thread: thread ?? { ...scratch, id: params.threadId } }
@@ -57,6 +60,135 @@ async function withPeer(
     await domain.close()
   }
 }
+
+describe('private Go handoff to the desktop queue', () => {
+  const threadId = '01920001-0abc-7def-9123-abcdef012345'
+  const clientUserMessageId = '12345678-1234-4567-89ab-123456789abc'
+  const thread = { ...project, id: threadId }
+  const input = [{ type: 'text', text: 'hello' }, { type: 'image', mediaType: 'image/png', data: 'AQID' }]
+  const normalized = [{ type: 'text', text: 'hello', text_elements: [] }, { type: 'image', url: 'data:image/png;base64,AQID' }]
+  const queuedSubmission = { id: 'queue-entry', clientUserMessageId, input: normalized }
+  const noTurns = async () => ({ data: [] })
+  const current = () => true
+
+  it('uses only a validated list/add pair and recognizes the same message without adding it twice', async () => {
+    const calls: unknown[] = []
+    let queued = false
+    await withPeer(noTurns, async (peer, methods) => {
+      vi.stubEnv('DSH_GO_OWNER_WATCH', '1')
+      const send = () => peer.enqueueHivePrompt(threadId, cwd, clientUserMessageId, input, current)
+      await expect(send()).resolves.toBe(true)
+      await expect(send()).resolves.toBe(true)
+      expect(calls).toEqual([
+        ['thread/queue/list', { threadId, limit: 2 }],
+        ['thread/queue/add', { threadId, clientUserMessageId, input: normalized }],
+        ['thread/queue/list', { threadId, limit: 2 }],
+      ])
+      expect(methods.filter(method => method === 'thread/read')).toHaveLength(2)
+      for (const method of ['thread/queue/list', 'thread/queue/add', 'thread/queue/start']) {
+        await expect(peer.call({ method, params: { threadId } })).rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+      }
+      expect(methods).not.toContain('thread/resume')
+      expect(methods).not.toContain('turn/start')
+      expect(methods).not.toContain('thread/queue/start')
+    }, async (method, params) => {
+      if (method === 'thread/read') return { thread }
+      calls.push([method, params])
+      if (method === 'thread/queue/list') return { data: queued ? [queuedSubmission] : [], nextCursor: null }
+      queued = true
+      return { queuedSubmission }
+    })
+  })
+
+  it('requires a live paired scope, strict UUIDs, validated input and exact writable thread authority', async () => {
+    let metadata: Record<string, unknown> = thread
+    await withPeer(noTurns, async (peer, methods, domain) => {
+      const send = () => peer.enqueueHivePrompt(threadId, cwd, clientUserMessageId, input, current)
+      vi.stubEnv('DSH_GO_OWNER_WATCH', '0')
+      await expect(send()).resolves.toBe(false)
+      vi.stubEnv('DSH_GO_OWNER_WATCH', '1')
+      await expect(peer.enqueueHivePrompt(threadId, cwd, clientUserMessageId, input, () => false)).resolves.toBe(false)
+      await expect(peer.enqueueHivePrompt('chat', cwd, clientUserMessageId, input, current)).resolves.toBe(false)
+      await expect(peer.enqueueHivePrompt(threadId, cwd, 'unsafe', input, current)).resolves.toBe(false)
+      for (const invalid of [[], [{ type: 'localImage', path: 'hidden' }], [{ ...input[0], extra: 'hidden' }]]) {
+        await expect(peer.enqueueHivePrompt(threadId, cwd, clientUserMessageId, invalid, current)).resolves.toBe(false)
+      }
+      const local = domain.createPeer({ connectionId: 'local', peerDeviceId: 'local' }, async () => undefined)!
+      await expect(local.enqueueHivePrompt(threadId, cwd, clientUserMessageId, input, current)).resolves.toBe(false)
+      domain.owners.set(threadId, { connectionId: 'local', peerDeviceId: 'local', turnId: 'running' })
+      await expect(send()).resolves.toBe(false)
+      domain.owners.delete(threadId)
+      const approval = vi.spyOn(CodexApprovalTurnCoordinator.prototype, 'hasPendingApprovalForThread').mockReturnValue(true)
+      try { await expect(send()).resolves.toBe(false) } finally { approval.mockRestore() }
+      expect(methods).not.toContain('thread/read')
+      await expect(peer.enqueueHivePrompt(threadId, scratch.cwd, clientUserMessageId, input, current)).resolves.toBe(false)
+      for (const patch of [{ id: 'other' }, { archived: true }, { historyOnly: true }, { readOnly: true }]) {
+        metadata = { ...thread, ...patch }
+        await expect(send()).resolves.toBe(false)
+      }
+      await peer.closeAll()
+      await expect(send()).resolves.toBe(false)
+      expect(methods).not.toContain('thread/queue/list')
+      expect(methods).not.toContain('thread/queue/add')
+    }, async () => ({ thread: metadata }))
+  })
+
+  it('rejects an unavailable, incomplete or occupied queue without attempting a write', async () => {
+    let page: unknown
+    await withPeer(noTurns, async (peer, methods) => {
+      vi.stubEnv('DSH_GO_OWNER_WATCH', '1')
+      const other = { ...queuedSubmission, clientUserMessageId: 'other' }
+      for (page of [undefined, {}, { data: [{}] }, { data: [other] }, { data: [queuedSubmission, other] },
+        { data: [], nextCursor: 'more' }, { data: [queuedSubmission], nextCursor: 'more' }]) {
+        await expect(peer.enqueueHivePrompt(threadId, cwd, clientUserMessageId, input, current)).resolves.toBe(false)
+      }
+      expect(methods).not.toContain('thread/queue/add')
+    }, async method => {
+      if (method === 'thread/read') return { thread }
+      if (!page) throw new Error('unsupported')
+      return page
+    })
+  })
+
+  it('guards concurrent list/add pairs and rechecks the connection before adding', async () => {
+    let release!: () => void
+    let notify!: () => void
+    const listing = new Promise<void>(resolve => { notify = resolve })
+    const gate = new Promise<void>(resolve => { release = resolve })
+    await withPeer(noTurns, async (peer, methods) => {
+      vi.stubEnv('DSH_GO_OWNER_WATCH', '1')
+      const send = () => peer.enqueueHivePrompt(threadId, cwd, clientUserMessageId, input, current)
+      const first = send()
+      await listing
+      await expect(send()).resolves.toBe(false)
+      await peer.closeAll()
+      release()
+      await expect(first).resolves.toBe(false)
+      expect(methods.filter(method => method === 'thread/queue/list')).toHaveLength(1)
+      expect(methods).not.toContain('thread/queue/add')
+    }, async method => {
+      if (method === 'thread/read') return { thread }
+      notify()
+      await gate
+      return { data: [] }
+    })
+  })
+
+  it.each(['timeout', 'mismatch', 'revoked'])('never retries an ambiguous add after %s', async outcome => {
+    let valid = true
+    await withPeer(noTurns, async (peer, methods) => {
+      vi.stubEnv('DSH_GO_OWNER_WATCH', '1')
+      await expect(peer.enqueueHivePrompt(threadId, cwd, clientUserMessageId, input, () => valid)).rejects.toThrow()
+      expect(methods.filter(method => method === 'thread/queue/add')).toHaveLength(1)
+    }, async method => {
+      if (method === 'thread/read') return { thread }
+      if (method === 'thread/queue/list') return { data: [] }
+      if (outcome === 'timeout') throw new Error('timeout')
+      if (outcome === 'revoked') valid = false
+      return { queuedSubmission: outcome === 'mismatch' ? { ...queuedSubmission, clientUserMessageId: 'other' } : queuedSubmission }
+    })
+  })
+})
 
 describe('Go Codex text history', () => {
   it('uses chat authority for private pictures in projectless sessions and checks the exact folder', async () => {
