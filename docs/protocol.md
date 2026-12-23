@@ -1089,6 +1089,29 @@ Host 已启用且实现该后端协议，不代表 CLI 已初始化完成。ACP 
 
 `remote.session.list.archive-filter.v1` 声明 Host 已接入本地归档注册表（`workspaceRegistry.archivedSessionIds`），且 `session/list` 支持按需归档筛选与轻量裁剪：显式 `archivedFilter: "active"` 会排除 `archivedSessionIds` 中的会话及其 `origin === "subagent"` 后代（保留已归档会话分叉出的独立活跃会话）；`archivedFilter: "archived"` 仅返回已归档会话；`archivedFilter: "all"` 返回全量会话。对支持该能力的 Client，默认列表请求应显式附带 `archivedFilter: "active"`，查看已归档列表时按需附带 `"archived"`（未宣告该能力时不得发送 `archivedFilter`）。为兼顾未升级客户端与第三方客户端在所有传输路径（含 `Relay` 与 `LAN`/`P2P`/`TURN`）下的「全部 / 已归档 / 取消归档」兼容性，当省略 `archivedFilter` 时，Host 统一默认按 `"all"` 处理；所有以 `"archived"` 或 `"all"` 返回的已归档会话及其 subagent 后代均会被裁剪为仅保留标题（`title` 与 `projections.values.title`），且超过 `2,048` 行预算时严格优先保留未归档活跃根会话。
 
+#### Go 中继目录
+
+安装 Go 专用构建后，只有当前中继连接的 `harness.transport.describe` 返回
+`remote.session.list.gzip.v1` 时，客户端才能通过 `harness.remote.call` 请求压缩目录。
+普通客户端仍按原格式读取。该能力只用于 `session/list` 的
+`payload: {"args":{"_request":{}}}`，保留原有 `archivedFilter` 权限和语义。
+另一个独立能力 `remote.plugin.list.gzip.v1` 仅用于 `pluginManager/listBundles`，请求必须为
+`payload: {"args":{}}` 且不得带 `archivedFilter`。两个端点的快照相互隔离。
+压缩发生在主机完成筛选、排序和裁剪之后，原始目录、索引、通用 transfer 名额和其他端点不变。
+
+1. 首次请求在与 `endpoint` 同级的参数中加入 `"goCatalogue":{"version":1}`。
+   主机可以直接返回原始结果，尤其是原始值不超过 64 KiB、超过 8 MiB 或该筛选已在读取时。
+   失败响应保持原样。压缩结果保留 `ok:true`，用 `{"goCatalogue":{...}}` 替换整个 `value`。
+2. 响应中的 `goCatalogue` 包含 `version:1`、快照 UUID `id`、从零开始的 `index`、总页数
+   `count`、原 `value` 的 UTF-8 JSON 字节数 `size`、整份 gzip 字节数 `bytes` 及本页标准
+   Base64 文本 `data`。先压缩整份值，再按 65,536 字节分页。仅末页允许更短。
+3. 下一页沿用原调用和原筛选参数，改用 `"goCatalogue":{"version":1,"id":"…","index":1}`，
+   逐页递增。各页为独立完整 RPC，可在两次请求间发送探测和聊天事件。同一消息内的分片仍不交错。
+   连接、归档范围、标识或页序不符时拒绝读取。每个筛选范围至多保留一份快照，未指定筛选也单独计数。
+   每连接缓存的压缩数据合计不超过 8 MiB。读完末页、空闲 30 秒或连接关闭后释放快照。
+4. 客户端须限制压缩和实际解压后的数据均不超过 8 MiB，检查各页标识、总数、长度与顺序一致，
+   按序拼好再解压和解析。只有完整有效的目录才能替换现有列表，连接切换后丢弃未完成的旧快照。
+
 ### 17.1 工作区类型能力声明（workspaceTypes）
 
 为支持 Web 等客户端动态渲染工作区类型选择器并避免在前端硬编码判断，Host 在 `harness.transport.describe`

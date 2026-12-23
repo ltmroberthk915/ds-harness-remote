@@ -68,6 +68,7 @@ import { hasStunIceServer, warnIfNoStunIceServer } from './ice-servers.js'
 
 interface WebSocketLike {
   readonly readyState: number
+  readonly bufferedAmount?: number
   binaryType?: string
   onopen: ((event: unknown) => void) | null
   onmessage: ((event: { data: unknown }) => void) | null
@@ -104,6 +105,8 @@ interface PendingTunnel {
   dataSocket?: WebSocketLike
   dataReady?: boolean
   goRelayReadyAt?: number
+  goLastDataPing?: number
+  goPeakBuffered?: number
   dataSocketOpening?: Promise<void>
   abortDataSocketOpen?: () => void
   relayPacer?: RelaySendPacer
@@ -130,6 +133,9 @@ export class HostServerConnection {
   private online = false
   private retryWake?: () => void
   private readonly tunnels = new Map<string, PendingTunnel>()
+  // No credentials or connection state survive a data close. Remember only
+  // when to stop smoothing the next authenticated link's initial burst.
+  private goRelayRestarts?: Map<string, number>
   private terminalError?: string
   private lastActiveAt?: number
   private reconnectRequested = false
@@ -1584,16 +1590,22 @@ export class HostServerConnection {
     // Keep the sustained rate for healthy links; a full token bucket must
     // not burst past the mobile high-water mark on every resume.
     const goRelay = process.env.DSH_GO_OWNER_WATCH === '1'
+    const settling = goRelay && (this.goRelayRestarts?.get(tunnel.peer.deviceId) ?? 0) > performance.now()
+    const wireBytes = Buffer.byteLength(wireFrame, 'utf8')
     const pacer = tunnel.relayPacer ??= new RelaySendPacer(goRelay ? { burstBytes: 128 * 1024 } : undefined)
     await pacer.consume(
-      Buffer.byteLength(wireFrame, 'utf8'),
+      wireBytes,
       () => this.tunnels.get(tunnel.connectionId) === tunnel && tunnel.channel !== undefined && socket.readyState === 1,
     )
     // Avoid filling the underlying socket with several seconds of stale UI
     // work. Break a stalled leg before Go's 15 s stream-open deadline. We
     // still serialize full messages, preserve ordering and obey relay pacing.
+    // Bound queued data *including* this frame. Keep room for the next
+    // heartbeat without interleaving fragments. A fresh link after a 4008
+    // data close admits one full frame at a time until the queue stabilizes.
+    const highWaterBytes = Math.max(0, (settling ? 72 : 144) * 1024 - wireBytes)
     await waitForRelayCapacity(socket, goRelay
-      ? { highWaterBytes: 192 * 1024, stallTimeoutMs: 9500, maxWaitMs: 12_000 }
+      ? { highWaterBytes, stallTimeoutMs: 9500, maxWaitMs: 12_000 }
       : undefined)
     if (this.tunnels.get(tunnel.connectionId) !== tunnel || tunnel.channel === undefined) {
       throw new Error('Relay tunnel closed')
@@ -1603,6 +1615,9 @@ export class HostServerConnection {
         throw new Error('Relay data transport is not ready')
       }
       socket.send(wireFrame)
+      if (goRelay && socket.bufferedAmount !== undefined) {
+        tunnel.goPeakBuffered = Math.max(tunnel.goPeakBuffered ?? 0, socket.bufferedAmount)
+      }
       return
     }
     if (this.socket !== socket || tunnel.dataSocket !== undefined || socket.readyState !== 1) {
@@ -1705,10 +1720,22 @@ export class HostServerConnection {
   ): Promise<void> {
     if (this.tunnels.get(tunnel.connectionId) !== tunnel) return Promise.resolve()
     if (process.env.DSH_GO_OWNER_WATCH === '1') {
+      const now = performance.now()
+      // A data-socket close is not a control refusal or proof of congestion.
+      // Discard the old transport normally, even if the peer returns immediately.
+      if (cause === 'socket-close' && code === 4008 && tunnel.goRelayReadyAt !== undefined) {
+        const restarts = this.goRelayRestarts ??= new Map()
+        for (const [device, until] of restarts) {
+          if (until <= now) restarts.delete(device)
+        }
+        if (restarts.size < 32 || restarts.has(tunnel.peer.deviceId)) restarts.set(tunnel.peer.deviceId, now + 45_000)
+      }
       try {
         this.logger.info('Go Relay data channel ended', {
           cause,
-          ...(tunnel.goRelayReadyAt === undefined ? {} : { elapsedMs: Math.round(performance.now() - tunnel.goRelayReadyAt) }),
+          ...(tunnel.goRelayReadyAt === undefined ? {} : { elapsedMs: Math.round(now - tunnel.goRelayReadyAt) }),
+          ...(tunnel.goLastDataPing === undefined ? {} : { lastPingMs: Math.round(now - tunnel.goLastDataPing) }),
+          ...(tunnel.goPeakBuffered === undefined ? {} : { peakBufferedBytes: tunnel.goPeakBuffered }),
           ...(typeof code === 'number' && Number.isInteger(code) && code >= 1000 && code <= 4999 ? { wsCode: code } : {}),
         })
       } catch { /* Diagnostics must never delay or prevent teardown. */ }
@@ -1730,6 +1757,7 @@ export class HostServerConnection {
     }
     if (type === 'ping') {
       if (tunnel.dataSocket === socket && socket.readyState === 1) {
+        if (process.env.DSH_GO_OWNER_WATCH === '1') tunnel.goLastDataPing = performance.now()
         socket.send(encodeRelayDataFrame(createRelayDataFrame('pong', payload), this.controlFrameLimits))
       }
       return

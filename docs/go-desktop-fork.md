@@ -1,6 +1,12 @@
 # Desktop fork for stock DSH Go
 
-This branch keeps the existing plugin ID, paired Host, and wire protocol. Install only one copy. The native DSH drawer remains in Go. The extra DSH entry is omitted from automatic agent discovery, while explicit DSH requests remain supported.
+This branch keeps the existing plugin ID and paired Host. Install only one copy. The native DSH drawer remains in Go. The extra DSH entry is omitted from automatic agent discovery, while explicit DSH requests remain supported.
+
+## Optional Android side build
+
+On Relay, the [paired client fork](https://github.com/ltmroberthk915/dsh-Go/tree/fork/go-android) can request gzip pages for session and plugin lists after capability negotiation. Older clients keep ordinary responses. Each page is one RPC with at most 64 KiB of compressed data. Probes and the chat can run between pages. The server logs byte counts and page counts without recording directory contents. Slow or disconnected networks can still time out.
+
+The desktop build limits pending Relay data to 144 KiB including the next frame. After a 4008 data-socket close it discards that connection, then applies a 72 KiB window for 45 seconds to the same peer. The next connection still authenticates normally. Control rejections, revocations and unconfirmed submissions keep their existing handling. The code is evidence of a socket closure and does not identify why the service closed it.
 
 ## Build the opt-in desktop package
 

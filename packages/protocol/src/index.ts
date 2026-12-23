@@ -698,6 +698,30 @@ export const historyConfigureSchema = z.union([
   z.object({ compact: z.literal(true), filterTools: z.literal(true) }).strict(),
 ])
 
+export const GO_CATALOGUE_CAPABILITY = 'remote.session.list.gzip.v1'
+export const GO_PLUGIN_CATALOGUE_CAPABILITY = 'remote.plugin.list.gzip.v1'
+export const GO_CATALOGUE_PAGE_BYTES = 64 * 1024
+export const GO_CATALOGUE_MAX_BYTES = 8 * 1024 * 1024
+
+export const goCatalogueRequestSchema = z.union([
+  z.object({ version: z.literal(1) }).strict(),
+  z.object({
+    version: z.literal(1),
+    id: z.string().uuid(),
+    index: z.number().int().positive().lt(GO_CATALOGUE_MAX_BYTES / GO_CATALOGUE_PAGE_BYTES),
+  }).strict(),
+])
+
+export interface GoCataloguePage {
+  version: 1
+  id: string
+  index: number
+  count: number
+  size: number
+  bytes: number
+  data: string
+}
+
 export const harnessCapabilityValues = [
   'session.transfer.export.v1',
   'session.transfer.import.v1',
@@ -706,6 +730,8 @@ export const harnessCapabilityValues = [
   'remote.compaction.async.v1',
   'remote.session.events.v1',
   'remote.session.list.archive-filter.v1',
+  GO_CATALOGUE_CAPABILITY,
+  GO_PLUGIN_CATALOGUE_CAPABILITY,
   'workspace.upload.v1',
   'workspace.upload.binary.v1',
   'harness.api.v1',
@@ -945,6 +971,8 @@ export interface HarnessRemoteCallParams {
   payload: unknown
   /** Optional archive filter for `session/list` when Host advertises `remote.session.list.archive-filter.v1`. */
   archivedFilter?: SessionListArchivedFilter
+  /** Only on an endpoint advertising the corresponding Go catalogue capability. */
+  goCatalogue?: z.infer<typeof goCatalogueRequestSchema>
 }
 
 export interface HarnessRemoteStreamOpenParams {

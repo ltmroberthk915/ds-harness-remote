@@ -1,4 +1,5 @@
 import { relayPluginInventory } from './relay-plugin-inventory.js'
+import { GoCataloguePages } from './go-catalogue.js'
 import type { HiveHost } from './hive/host.js'
 import { NotLive } from './hive/not-live.js'
 import { ordinaryUserFile, userFileReadRoot } from './workspace-file-policy.js'
@@ -25,6 +26,7 @@ import type {
 import {
   createEvent,
   encodeMessage,
+  goCatalogueRequestSchema,
   HARNESS_API_TRANSFER_CHUNK_BYTES,
   MAX_ACTIVE_TRANSFERS_PER_DIRECTION,
   MAX_HARNESS_API_TRANSFER_BYTES,
@@ -52,6 +54,7 @@ import { createTransferSchemas, PeerTransferStore } from './virtual-peer-transfe
 import { extractSessionIdFromGatewayPayload } from './session-history-cache.js'
 import {
   countSessionListRows,
+  defaultSessionListPayloadKey,
   filterSessionListProjections,
   goRelaySessionList,
   isDefaultSessionListPayload,
@@ -86,6 +89,7 @@ const callSchema = z.object({
   endpoint: endpointSchema,
   payload: z.unknown(),
   archivedFilter: archivedFilterSchema.optional(),
+  goCatalogue: goCatalogueRequestSchema.optional(),
 }).strict()
 const streamOpenSchema = z.object({
   streamId: z.string().min(1).max(128),
@@ -430,6 +434,7 @@ export class HarnessRemoteBridge {
   compactHistoryEnabled = false
   filterHistoryTools = false
   private readonly lifetime = new AbortController()
+  private goCatalogues?: GoCataloguePages
   readonly workspaceDownloads = new WorkspaceDownloadPeer(
     (endpoint, args) => this.call({ endpoint: `workspaceFiles/${endpoint}`, payload: { args } }, true, { additional: false }),
     () => workspaceUploadMaxBytes(this.workspaceReadTransport?.mode?.(), this.workspaceReadTransport?.member?.()),
@@ -477,6 +482,13 @@ export class HarnessRemoteBridge {
     this.lifetime.signal.addEventListener('abort', dispose, { once: true })
   }
 
+  offerGoCatalogue(): boolean {
+    if (process.env.DSH_GO_OWNER_WATCH !== '1' || this.workspaceReadTransport?.mode?.() !== 'Relay'
+      || this.lifetime.signal.aborted) return false
+    this.goCatalogues ??= new GoCataloguePages(this.lifetime.signal, this.logger)
+    return true
+  }
+
   setHive(next: HiveHost | undefined): void {
     if (this.hive === next) return
     const previous = this.hive
@@ -489,6 +501,20 @@ export class HarnessRemoteBridge {
     let params = callSchema.parse(input) as HarnessRemoteCallParams
     if (params.archivedFilter !== undefined && params.endpoint !== 'session/list') {
       throw new RpcError('INVALID_MESSAGE', 'archivedFilter is only supported for session/list.')
+    }
+    const catalogueView = params.endpoint === 'pluginManager/listBundles' ? 'plugins' : params.archivedFilter
+    if (params.goCatalogue !== undefined) {
+      const payloadKey = defaultSessionListPayloadKey(params.payload)
+      const canonical = params.endpoint === 'session/list' && payloadKey === '_request'
+        || params.endpoint === 'pluginManager/listBundles' && payloadKey === 'empty'
+      if (!canonical || binaryWorkspaceRead || options?.additional === false) {
+        throw new RpcError('INVALID_MESSAGE', 'Invalid directory page request.')
+      }
+      this.assertAllowed(params.endpoint)
+      if (!this.goCatalogues) throw new RpcError('FEATURE_NOT_SUPPORTED', 'Directory pages are unavailable.')
+      if ('id' in params.goCatalogue) {
+        return this.goCatalogues.read(catalogueView, params.goCatalogue.id, params.goCatalogue.index)
+      }
     }
     if ((params.endpoint === 'remoteUploads/upload' || params.endpoint === 'remoteImages/upload') && this.uploadAttachment !== undefined) {
       const payload = z.object({ args: z.unknown() }).strict().parse(params.payload)
@@ -753,6 +779,9 @@ export class HarnessRemoteBridge {
         relayCatalogue ? goRelaySessionList(filteredResult) : this.compactHistoryEnabled && ['session/page', 'session/events', 'session/history', 'subagent/history'].includes(params.endpoint)
           ? compactHistory(filteredResult, this.filterHistoryTools && params.endpoint !== 'session/events') : filteredResult, binaryWorkspaceRead)
       this.completeWorkspaceResponseGuard(params, wireResult)?.()
+      if (params.goCatalogue && this.goCatalogues && this.workspaceReadTransport?.mode?.() === 'Relay') {
+        return await this.goCatalogues.first(catalogueView, wireResult)
+      }
       return reservation === undefined ? wireResult : this.terminal.result(params.endpoint, params.payload, wireResult, reservation)
     } catch (error) {
       if (promptSessionId !== undefined) {

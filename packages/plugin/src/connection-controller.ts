@@ -613,11 +613,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function isLargeCatalogue(request: RemoteMessage, bytes: number): boolean {
-  if (bytes <= 128 * 1024 || request.type !== 'rpc.request' || !isRecord(request.payload)) return false
+  if (bytes <= 32 * 1024 || request.type !== 'rpc.request' || !isRecord(request.payload)) return false
   const { method, params } = request.payload
-  return method === 'harness.remote.call' && isRecord(params)
-    && (params.endpoint === 'session/list' || params.endpoint === 'pluginManager/listBundles'
-      || params.endpoint === 'pluginManager/listPlugins')
+  if (method !== 'harness.remote.call' || !isRecord(params)) return false
+  // 64 KiB compressed pages are smaller than the legacy directory cutoff.
+  // Keep them out of the send queue during a chat restore, one RPC at a time.
+  if ((params.endpoint === 'session/list' || params.endpoint === 'pluginManager/listBundles') && params.goCatalogue !== undefined) return true
+  return bytes > 128 * 1024 && (params.endpoint === 'session/list' || params.endpoint === 'pluginManager/listBundles'
+    || params.endpoint === 'pluginManager/listPlugins')
 }
 
 const ALLOWED_CONTROL_LOG_CODES = new Set<string>([

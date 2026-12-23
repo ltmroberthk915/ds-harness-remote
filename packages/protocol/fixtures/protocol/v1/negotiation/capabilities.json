@@ -2,6 +2,30 @@
   "name": "capability-negotiation",
   "cases": [
     {
+      "name": "legacy-client-ignores-optional-session-list-compression",
+      "operation": "selectCapabilities",
+      "input": {
+        "offered": ["harness.remote.v3", "remote.session.list.gzip.v1", "remote.plugin.list.gzip.v1"],
+        "supported": ["harness.remote.v3"]
+      },
+      "expect": {
+        "accepted": true,
+        "value": ["harness.remote.v3"]
+      }
+    },
+    {
+      "name": "peer-opts-into-session-list-compression",
+      "operation": "selectCapabilities",
+      "input": {
+        "offered": ["harness.remote.v3", "remote.session.list.gzip.v1", "remote.plugin.list.gzip.v1"],
+        "supported": ["harness.remote.v3", "remote.session.list.gzip.v1"]
+      },
+      "expect": {
+        "accepted": true,
+        "value": ["harness.remote.v3", "remote.session.list.gzip.v1"]
+      }
+    },
+    {
       "name": "legacy-harness-client-selects-carrier-without-archive-filter",
       "operation": "selectCapabilities",
       "input": {

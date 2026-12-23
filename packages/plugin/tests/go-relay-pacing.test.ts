@@ -7,7 +7,10 @@ it('bounds the mobile Relay burst and drains four directories on a 256 KiB/s lin
     { name: 'standard Host', go: false, capacity: 0 },
     { name: 'Go fast link', go: true, capacity: 0 },
     { name: 'Go slow link', go: true, capacity: 256 * 1024 },
-  ].map(({ name, go, capacity }) => ({ name, run: async () => {
+    { name: 'Go first transfer after data 4008', go: true, capacity: 256 * 1024, recovery: 'phone' },
+    { name: 'Go another paired device', go: true, capacity: 256 * 1024, recovery: 'another' },
+    { name: 'Go recovered link', go: true, capacity: 256 * 1024, recovery: 'expired' },
+  ].map(({ name, go, capacity, recovery }) => ({ name, run: async () => {
     vi.stubEnv('DSH_GO_OWNER_WATCH', go ? '1' : undefined)
     vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout', 'Date'] })
     try {
@@ -37,6 +40,7 @@ it('bounds the mobile Relay burst and drains four directories on a 256 KiB/s lin
       }
       const writer = Object.assign(Object.create(HostServerConnection.prototype), {
         tunnels: new Map([['test', tunnel]]), socket,
+        goRelayRestarts: recovery && new Map([[recovery === 'another' ? 'other' : 'phone', recovery === 'expired' ? -1 : 45_000]]),
       }) as { sendRelay(target: typeof tunnel, bytes: Uint8Array): Promise<void> }
       const frame = new Uint8Array(48 * 1024 + 33)
       const done = (async () => {
@@ -48,7 +52,10 @@ it('bounds the mobile Relay burst and drains four directories on a 256 KiB/s lin
       expect(initial).toBeLessThanOrEqual((go ? 128 : 384) * 1024)
       expect(counters).toEqual(Array.from({ length: 4 * 28 }, (_, i) => i))
       expect(lastSent).toBeLessThan(capacity ? 30_000 : 8_000)
-      if (capacity) expect(peak).toBeLessThan(258 * 1024)
+      if (capacity) {
+        expect(peak).toBeLessThanOrEqual((recovery === 'phone' ? 72 : 144) * 1024)
+        if (recovery !== 'phone') expect(peak).toBeGreaterThan(72 * 1024)
+      }
       expect(vi.getTimerCount()).toBe(0)
     } finally {
       vi.useRealTimers()

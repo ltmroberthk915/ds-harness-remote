@@ -1761,7 +1761,7 @@ var require_sender = __commonJS({
        * @param {Function} [cb] Callback
        * @private
        */
-      getBlobData(blob, compress, options, cb) {
+      getBlobData(blob, compress2, options, cb) {
         this._bufferedBytes += options[kByteLength];
         this._state = GET_BLOB_DATA;
         blob.arrayBuffer().then((arrayBuffer2) => {
@@ -1774,12 +1774,12 @@ var require_sender = __commonJS({
           }
           this._bufferedBytes -= options[kByteLength];
           const data2 = toBuffer(arrayBuffer2);
-          if (!compress) {
+          if (!compress2) {
             this._state = DEFAULT;
             this.sendFrame(_Sender.frame(data2, options), cb);
             this.dequeue();
           } else {
-            this.dispatch(data2, compress, options, cb);
+            this.dispatch(data2, compress2, options, cb);
           }
         }).catch((err5) => {
           process.nextTick(onError, this, err5, cb);
@@ -1808,8 +1808,8 @@ var require_sender = __commonJS({
        * @param {Function} [cb] Callback
        * @private
        */
-      dispatch(data2, compress, options, cb) {
-        if (!compress) {
+      dispatch(data2, compress2, options, cb) {
+        if (!compress2) {
           this.sendFrame(_Sender.frame(data2, options), cb);
           return;
         }
@@ -65721,6 +65721,18 @@ var historyConfigureSchema = external_exports.union([
   external_exports.object({ compact: external_exports.boolean() }).strict(),
   external_exports.object({ compact: external_exports.literal(true), filterTools: external_exports.literal(true) }).strict()
 ]);
+var GO_CATALOGUE_CAPABILITY = "remote.session.list.gzip.v1";
+var GO_PLUGIN_CATALOGUE_CAPABILITY = "remote.plugin.list.gzip.v1";
+var GO_CATALOGUE_PAGE_BYTES = 64 * 1024;
+var GO_CATALOGUE_MAX_BYTES = 8 * 1024 * 1024;
+var goCatalogueRequestSchema = external_exports.union([
+  external_exports.object({ version: external_exports.literal(1) }).strict(),
+  external_exports.object({
+    version: external_exports.literal(1),
+    id: external_exports.string().uuid(),
+    index: external_exports.number().int().positive().lt(GO_CATALOGUE_MAX_BYTES / GO_CATALOGUE_PAGE_BYTES)
+  }).strict()
+]);
 function selectCapabilities(offered, supported) {
   const offeredCapabilities = new Set(offered);
   return [...new Set(supported)].filter((capability) => offeredCapabilities.has(capability));
@@ -76903,7 +76915,7 @@ function parseIpv6(value) {
 }
 
 // packages/plugin/src/version.ts
-var PLUGIN_VERSION = "0.6.12-go.13";
+var PLUGIN_VERSION = "0.6.12-go.14";
 
 // packages/plugin/src/server-api.ts
 var TERMINAL_CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/u;
@@ -131695,8 +131707,8 @@ async function querySqliteJson(dbPath, sql, params = []) {
   }
   try {
     const { execFile: execFile7 } = await import("node:child_process");
-    const { promisify: promisify8 } = await import("node:util");
-    const execFileAsync3 = promisify8(execFile7);
+    const { promisify: promisify9 } = await import("node:util");
+    const execFileAsync3 = promisify9(execFile7);
     let formattedSql = sql;
     for (const p of params) {
       const val = typeof p === "number" ? String(p) : `'${String(p).replace(/'/g, "''")}'`;
@@ -139030,9 +139042,11 @@ function isRecord30(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function isLargeCatalogue(request2, bytes) {
-  if (bytes <= 128 * 1024 || request2.type !== "rpc.request" || !isRecord30(request2.payload)) return false;
+  if (bytes <= 32 * 1024 || request2.type !== "rpc.request" || !isRecord30(request2.payload)) return false;
   const { method, params } = request2.payload;
-  return method === "harness.remote.call" && isRecord30(params) && (params.endpoint === "session/list" || params.endpoint === "pluginManager/listBundles" || params.endpoint === "pluginManager/listPlugins");
+  if (method !== "harness.remote.call" || !isRecord30(params)) return false;
+  if ((params.endpoint === "session/list" || params.endpoint === "pluginManager/listBundles") && params.goCatalogue !== void 0) return true;
+  return bytes > 128 * 1024 && (params.endpoint === "session/list" || params.endpoint === "pluginManager/listBundles" || params.endpoint === "pluginManager/listPlugins");
 }
 var ALLOWED_CONTROL_LOG_CODES = /* @__PURE__ */ new Set([
   ...errorCodes,
@@ -139560,6 +139574,8 @@ var describeParamsSchema = external_exports.object({
   sameLinkIpv6Pair: sameLinkIpv6PairSchema.optional()
 }).strict();
 var STRIPPED_HOST_CAPABILITIES = /* @__PURE__ */ new Set([
+  GO_CATALOGUE_CAPABILITY,
+  GO_PLUGIN_CATALOGUE_CAPABILITY,
   BINARY_UPLOAD_CAPABILITY,
   LAN_UPLOAD_CAPABILITY,
   BINARY_WORKSPACE_READ_CAPABILITY,
@@ -139579,6 +139595,9 @@ function collectGatewayCapabilities(deps, hostCapabilities) {
   const extras = ["remote.history.compact.v1", "remote.history.filter-tools.v1"];
   if (deps.enableLargeSecureMessages) extras.push(LARGE_SECURE_MESSAGES_CAPABILITY);
   if (deps.harnessRemote !== void 0 && remoteAvailable) extras.push("harness.remote.stream.transfer.v1", "harness.remote.core03.v1");
+  if (remoteAvailable && deps.harnessRemote?.offerGoCatalogue?.()) {
+    extras.push(GO_CATALOGUE_CAPABILITY, GO_PLUGIN_CATALOGUE_CAPABILITY);
+  }
   if (remoteAvailable && deps.harnessRemote?.supportsBinaryWorkspaceRead()) {
     extras.push(BINARY_WORKSPACE_READ_CAPABILITY, WORKSPACE_DOWNLOAD_CAPABILITY, WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY, WORKSPACE_OFFICE_DOWNLOAD_CAPABILITY);
   }
@@ -139882,6 +139901,9 @@ var HostServerConnection = class {
   online = false;
   retryWake;
   tunnels = /* @__PURE__ */ new Map();
+  // No credentials or connection state survive a data close. Remember only
+  // when to stop smoothing the next authenticated link's initial burst.
+  goRelayRestarts;
   terminalError;
   lastActiveAt;
   reconnectRequested = false;
@@ -141137,12 +141159,15 @@ var HostServerConnection = class {
     const usingDataSocket = tunnel.dataSocket !== void 0;
     const wireFrame = usingDataSocket ? encodeRelayDataFrame(createRelayDataFrame("relay", relayPayload), this.controlFrameLimits) : encodeControlFrame(createControlFrame("relay", relayPayload), this.controlFrameLimits);
     const goRelay = process.env.DSH_GO_OWNER_WATCH === "1";
+    const settling = goRelay && (this.goRelayRestarts?.get(tunnel.peer.deviceId) ?? 0) > performance.now();
+    const wireBytes = Buffer.byteLength(wireFrame, "utf8");
     const pacer = tunnel.relayPacer ??= new RelaySendPacer(goRelay ? { burstBytes: 128 * 1024 } : void 0);
     await pacer.consume(
-      Buffer.byteLength(wireFrame, "utf8"),
+      wireBytes,
       () => this.tunnels.get(tunnel.connectionId) === tunnel && tunnel.channel !== void 0 && socket.readyState === 1
     );
-    await waitForRelayCapacity(socket, goRelay ? { highWaterBytes: 192 * 1024, stallTimeoutMs: 9500, maxWaitMs: 12e3 } : void 0);
+    const highWaterBytes = Math.max(0, (settling ? 72 : 144) * 1024 - wireBytes);
+    await waitForRelayCapacity(socket, goRelay ? { highWaterBytes, stallTimeoutMs: 9500, maxWaitMs: 12e3 } : void 0);
     if (this.tunnels.get(tunnel.connectionId) !== tunnel || tunnel.channel === void 0) {
       throw new Error("Relay tunnel closed");
     }
@@ -141151,6 +141176,9 @@ var HostServerConnection = class {
         throw new Error("Relay data transport is not ready");
       }
       socket.send(wireFrame);
+      if (goRelay && socket.bufferedAmount !== void 0) {
+        tunnel.goPeakBuffered = Math.max(tunnel.goPeakBuffered ?? 0, socket.bufferedAmount);
+      }
       return;
     }
     if (this.socket !== socket || tunnel.dataSocket !== void 0 || socket.readyState !== 1) {
@@ -141248,10 +141276,20 @@ var HostServerConnection = class {
   dropRelay(tunnel, cause, code) {
     if (this.tunnels.get(tunnel.connectionId) !== tunnel) return Promise.resolve();
     if (process.env.DSH_GO_OWNER_WATCH === "1") {
+      const now = performance.now();
+      if (cause === "socket-close" && code === 4008 && tunnel.goRelayReadyAt !== void 0) {
+        const restarts = this.goRelayRestarts ??= /* @__PURE__ */ new Map();
+        for (const [device, until] of restarts) {
+          if (until <= now) restarts.delete(device);
+        }
+        if (restarts.size < 32 || restarts.has(tunnel.peer.deviceId)) restarts.set(tunnel.peer.deviceId, now + 45e3);
+      }
       try {
         this.logger.info("Go Relay data channel ended", {
           cause,
-          ...tunnel.goRelayReadyAt === void 0 ? {} : { elapsedMs: Math.round(performance.now() - tunnel.goRelayReadyAt) },
+          ...tunnel.goRelayReadyAt === void 0 ? {} : { elapsedMs: Math.round(now - tunnel.goRelayReadyAt) },
+          ...tunnel.goLastDataPing === void 0 ? {} : { lastPingMs: Math.round(now - tunnel.goLastDataPing) },
+          ...tunnel.goPeakBuffered === void 0 ? {} : { peakBufferedBytes: tunnel.goPeakBuffered },
           ...typeof code === "number" && Number.isInteger(code) && code >= 1e3 && code <= 4999 ? { wsCode: code } : {}
         });
       } catch {
@@ -141268,6 +141306,7 @@ var HostServerConnection = class {
     }
     if (type === "ping") {
       if (tunnel.dataSocket === socket && socket.readyState === 1) {
+        if (process.env.DSH_GO_OWNER_WATCH === "1") tunnel.goLastDataPing = performance.now();
         socket.send(encodeRelayDataFrame(createRelayDataFrame("pong", payload), this.controlFrameLimits));
       }
       return;
@@ -141980,12 +142019,106 @@ function relayPluginInventory(endpoint, result, relay) {
   }) };
 }
 
+// packages/plugin/src/go-catalogue.ts
+import { randomUUID as randomUUID25 } from "node:crypto";
+import { promisify as promisify8 } from "node:util";
+import { gzip as gzip2 } from "node:zlib";
+var compress = promisify8(gzip2);
+var IDLE_MS = 3e4;
+var GoCataloguePages = class {
+  constructor(signal, logger2) {
+    this.signal = signal;
+    this.logger = logger2;
+    signal.addEventListener("abort", () => {
+      for (const view2 of this.snapshots.keys()) this.release(view2);
+    }, { once: true });
+  }
+  snapshots = /* @__PURE__ */ new Map();
+  preparing = /* @__PURE__ */ new Set();
+  tail = Promise.resolve();
+  async first(view2, result) {
+    this.signal.throwIfAborted();
+    if (!result.ok || !result.value || typeof result.value !== "object" || result.attachments?.length) return result;
+    if (this.preparing.has(view2) || this.snapshots.has(view2)) return result;
+    this.preparing.add(view2);
+    const prepare = this.tail.then(async () => {
+      this.signal.throwIfAborted();
+      const started = performance.now();
+      const json2 = JSON.stringify(result.value);
+      const size2 = Buffer.byteLength(json2);
+      if (size2 <= GO_CATALOGUE_PAGE_BYTES || size2 > GO_CATALOGUE_MAX_BYTES) return result;
+      const buffer3 = await compress(json2, { level: 2 });
+      this.signal.throwIfAborted();
+      let retained = 0;
+      for (const snapshot3 of this.snapshots.values()) retained += snapshot3.buffer.length;
+      if (retained + buffer3.length > GO_CATALOGUE_MAX_BYTES) return result;
+      try {
+        this.logger?.info("Go catalogue compressed", {
+          endpoint: view2 === "plugins" ? "pluginManager/listBundles" : "session/list",
+          rawBytes: size2,
+          bytes: buffer3.length,
+          count: Math.ceil(buffer3.length / GO_CATALOGUE_PAGE_BYTES),
+          durationMs: Math.round(performance.now() - started)
+        });
+      } catch {
+      }
+      const snapshot2 = { id: randomUUID25(), size: size2, buffer: buffer3, next: 0, expires: 0 };
+      return this.page(view2, snapshot2);
+    });
+    this.tail = prepare.then(() => {
+    }, () => {
+    });
+    try {
+      return await prepare;
+    } finally {
+      this.preparing.delete(view2);
+    }
+  }
+  read(view2, id7, index) {
+    this.signal.throwIfAborted();
+    const snapshot2 = this.snapshots.get(view2);
+    if (snapshot2 && Date.now() >= snapshot2.expires) this.release(view2);
+    if (!snapshot2 || !this.snapshots.has(view2) || snapshot2.id !== id7) {
+      throw new RpcError("TRANSFER_NOT_FOUND", "Session directory snapshot is unavailable.");
+    }
+    if (index !== snapshot2.next) throw new RpcError("INVALID_MESSAGE", "Read directory pages in order.");
+    return this.page(view2, snapshot2);
+  }
+  page(view2, snapshot2) {
+    const { id: id7, size: size2, buffer: buffer3 } = snapshot2;
+    const count = Math.ceil(buffer3.length / GO_CATALOGUE_PAGE_BYTES);
+    const index = snapshot2.next++;
+    const start = index * GO_CATALOGUE_PAGE_BYTES;
+    const goCatalogue = {
+      version: 1,
+      id: id7,
+      index,
+      count,
+      size: size2,
+      bytes: buffer3.length,
+      data: buffer3.toString("base64", start, Math.min(buffer3.length, start + GO_CATALOGUE_PAGE_BYTES))
+    };
+    this.release(view2);
+    if (snapshot2.next < count) {
+      snapshot2.expires = Date.now() + IDLE_MS;
+      snapshot2.timer = setTimeout(() => this.release(view2), IDLE_MS);
+      snapshot2.timer.unref?.();
+      this.snapshots.set(view2, snapshot2);
+    }
+    return { ok: true, value: { goCatalogue } };
+  }
+  release(view2) {
+    clearTimeout(this.snapshots.get(view2)?.timer);
+    this.snapshots.delete(view2);
+  }
+};
+
 // packages/plugin/src/hive/not-live.ts
 var NotLive = class extends Error {
 };
 
 // packages/plugin/src/harness-remote-bridge.ts
-import { randomUUID as randomUUID25 } from "node:crypto";
+import { randomUUID as randomUUID26 } from "node:crypto";
 import { homedir as homedir12 } from "node:os";
 import { lstat as lstat8, realpath as realpath12, stat as stat15 } from "node:fs/promises";
 import { dirname as dirname12, isAbsolute as isAbsolute16, join as join23, parse as parse6, relative as relative8, resolve as resolve12, sep as sep5 } from "node:path";
@@ -142824,7 +142957,8 @@ var cardActionSchema = external_exports.object({ args: external_exports.object({
 var callSchema2 = external_exports.object({
   endpoint: endpointSchema,
   payload: external_exports.unknown(),
-  archivedFilter: archivedFilterSchema.optional()
+  archivedFilter: archivedFilterSchema.optional(),
+  goCatalogue: goCatalogueRequestSchema.optional()
 }).strict();
 var streamOpenSchema3 = external_exports.object({
   streamId: external_exports.string().min(1).max(128),
@@ -143138,6 +143272,7 @@ var HarnessRemoteBridge = class {
   compactHistoryEnabled = false;
   filterHistoryTools = false;
   lifetime = new AbortController();
+  goCatalogues;
   workspaceDownloads = new WorkspaceDownloadPeer(
     (endpoint, args) => this.call({ endpoint: `workspaceFiles/${endpoint}`, payload: { args } }, true, { additional: false }),
     () => workspaceUploadMaxBytes(this.workspaceReadTransport?.mode?.(), this.workspaceReadTransport?.member?.()),
@@ -143158,6 +143293,11 @@ var HarnessRemoteBridge = class {
   onDispose(dispose) {
     this.lifetime.signal.addEventListener("abort", dispose, { once: true });
   }
+  offerGoCatalogue() {
+    if (process.env.DSH_GO_OWNER_WATCH !== "1" || this.workspaceReadTransport?.mode?.() !== "Relay" || this.lifetime.signal.aborted) return false;
+    this.goCatalogues ??= new GoCataloguePages(this.lifetime.signal, this.logger);
+    return true;
+  }
   setHive(next) {
     if (this.hive === next) return;
     const previous = this.hive;
@@ -143169,6 +143309,19 @@ var HarnessRemoteBridge = class {
     let params = callSchema2.parse(input4);
     if (params.archivedFilter !== void 0 && params.endpoint !== "session/list") {
       throw new RpcError("INVALID_MESSAGE", "archivedFilter is only supported for session/list.");
+    }
+    const catalogueView = params.endpoint === "pluginManager/listBundles" ? "plugins" : params.archivedFilter;
+    if (params.goCatalogue !== void 0) {
+      const payloadKey = defaultSessionListPayloadKey(params.payload);
+      const canonical = params.endpoint === "session/list" && payloadKey === "_request" || params.endpoint === "pluginManager/listBundles" && payloadKey === "empty";
+      if (!canonical || binaryWorkspaceRead || options?.additional === false) {
+        throw new RpcError("INVALID_MESSAGE", "Invalid directory page request.");
+      }
+      this.assertAllowed(params.endpoint);
+      if (!this.goCatalogues) throw new RpcError("FEATURE_NOT_SUPPORTED", "Directory pages are unavailable.");
+      if ("id" in params.goCatalogue) {
+        return this.goCatalogues.read(catalogueView, params.goCatalogue.id, params.goCatalogue.index);
+      }
     }
     if ((params.endpoint === "remoteUploads/upload" || params.endpoint === "remoteImages/upload") && this.uploadAttachment !== void 0) {
       const payload = external_exports.object({ args: external_exports.unknown() }).strict().parse(params.payload);
@@ -143399,6 +143552,9 @@ var HarnessRemoteBridge = class {
         binaryWorkspaceRead
       );
       this.completeWorkspaceResponseGuard(params, wireResult)?.();
+      if (params.goCatalogue && this.goCatalogues && this.workspaceReadTransport?.mode?.() === "Relay") {
+        return await this.goCatalogues.first(catalogueView, wireResult);
+      }
       return reservation === void 0 ? wireResult : this.terminal.result(params.endpoint, params.payload, wireResult, reservation);
     } catch (error62) {
       if (promptSessionId !== void 0) {
@@ -143566,7 +143722,7 @@ var HarnessRemoteBridge = class {
     if (bytes.byteLength === 0) {
       return { kind: "inline", response: { ok: true, value: { ...metadata, data: "" } } };
     }
-    return { ...this.transfers.storeResponse(randomUUID25(), bytes, true, validate2), metadata };
+    return { ...this.transfers.storeResponse(randomUUID26(), bytes, true, validate2), metadata };
   }
   readBinaryWorkspaceChunk(input4) {
     return { kind: "workspace.binary.chunk", ...this.transfers.readBytes(transferReadSchema3.parse(input4), true) };
@@ -143660,7 +143816,7 @@ var HarnessRemoteBridge = class {
       first2 = await iterator.next();
     } catch (error62) {
       if (!await this.canUseIdleRemoteEvents(error62, signal)) throw error62;
-      yield { type: "ready", clientId: randomUUID25(), host: { home: homedir12() } };
+      yield { type: "ready", clientId: randomUUID26(), host: { home: homedir12() } };
       await new Promise((resolve14) => {
         if (signal.aborted) {
           resolve14();
@@ -143906,7 +144062,7 @@ var HarnessRemoteBridge = class {
     const bytes = new TextEncoder().encode(JSON.stringify(frame));
     if (bytes.byteLength > MAX_HARNESS_API_TRANSFER_BYTES) throw new Error("Harness Remote stream item exceeds the bounded transfer limit");
     if (!this.transfers.hasActiveCapacity()) throw new Error("Too many Harness Remote response transfers are active");
-    const transferId2 = randomUUID25();
+    const transferId2 = randomUUID26();
     const totalChunks = Math.ceil(bytes.byteLength / HARNESS_API_TRANSFER_CHUNK_BYTES);
     let finish;
     const completed = new Promise((resolve14, reject) => {
@@ -144540,7 +144696,7 @@ function mapHarnessTurnEndOutcome(reason) {
 }
 
 // packages/plugin/src/remote-compaction-operations.ts
-import { randomUUID as randomUUID26 } from "node:crypto";
+import { randomUUID as randomUUID27 } from "node:crypto";
 var MIN_BUDGET_MS = 6e4;
 var MAX_BUDGET_MS = 72e5;
 var DEFAULT_BUDGET_MS = 18e5;
@@ -144648,7 +144804,7 @@ var RemoteCompactionOperations = class {
       resolveCommandSettled = resolve14;
     });
     return {
-      operationId: randomUUID26(),
+      operationId: randomUUID27(),
       requestId: params.requestId,
       sessionId: params.sessionId,
       ownerDeviceId: owner.deviceId,
@@ -145076,7 +145232,7 @@ var CodexWorkspaceBridge = class extends WorkspaceBridge {
 };
 
 // packages/plugin/src/hive/host.ts
-import { createHash as createHash14, randomUUID as randomUUID28 } from "node:crypto";
+import { createHash as createHash14, randomUUID as randomUUID29 } from "node:crypto";
 
 // packages/plugin/src/hive/feed.ts
 import { randomBytes as randomBytes17 } from "node:crypto";
@@ -145541,7 +145697,7 @@ var HiveFeeds = class {
 };
 
 // packages/plugin/src/hive/dsh.ts
-import { randomUUID as randomUUID27 } from "node:crypto";
+import { randomUUID as randomUUID28 } from "node:crypto";
 async function call(carrier, endpoint, request2) {
   const result = await carrier.bridge.call({ endpoint, payload: { args: { request: request2 } } });
   if (!result.ok) throw new Error("dsh-refused");
@@ -145614,7 +145770,7 @@ var DshSession = class {
   async submit(text) {
     this.stop.signal.throwIfAborted();
     if (this.pending || this.current !== void 0) throw new Error("busy");
-    const pending = { requestId: randomUUID27() };
+    const pending = { requestId: randomUUID28() };
     this.pending = pending;
     try {
       const result = await call(this.carrier, "session/prompt", {
@@ -147115,7 +147271,7 @@ var Session2 = class {
   replay;
   title;
   answer = "";
-  streamId = randomUUID28();
+  streamId = randomUUID29();
   approvals = /* @__PURE__ */ new Map();
   submitted = /* @__PURE__ */ new Set();
   feed;
@@ -147355,7 +147511,7 @@ var HiveHost = class {
       session2 = created;
     }
     if (session2.mode === "full-access" || session2.syntheticBypass) throw new ModeUnavailable();
-    const result = await this.dispatch({ op: "submit", key: session2.key, input: { text, clientMessageId: randomUUID28() } }, seat);
+    const result = await this.dispatch({ op: "submit", key: session2.key, input: { text, clientMessageId: randomUUID29() } }, seat);
     if (!record5(result).accepted) throw new Error("not-accepted");
   }
   occupied() {
@@ -148144,7 +148300,7 @@ var HiveHost = class {
         req.title ?? req.text.slice(0, 80),
         req.each === true,
         async (key, text) => {
-          const result = await this.dispatch({ op: "submit", key, input: { text, clientMessageId: randomUUID28() } });
+          const result = await this.dispatch({ op: "submit", key, input: { text, clientMessageId: randomUUID29() } });
           if (!record5(result).accepted) throw new Error("not-accepted");
         },
         async (key) => {
@@ -149667,7 +149823,7 @@ var PluginUpdateChecker = class {
 };
 
 // packages/plugin/src/plugin-self-update.ts
-import { randomUUID as randomUUID29 } from "node:crypto";
+import { randomUUID as randomUUID30 } from "node:crypto";
 
 // packages/plugin/src/version-compare.ts
 var VERSION_PATTERN = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/;
@@ -149714,7 +149870,7 @@ function compareVersions(left, right) {
 // packages/plugin/src/plugin-self-update.ts
 var REMOTE_PLUGIN_PACKAGE = "ds-harness-remote";
 var LocalPluginUpgrade = class {
-  constructor(checker, manager, subscribe, requestId2 = randomUUID29) {
+  constructor(checker, manager, subscribe, requestId2 = randomUUID30) {
     this.checker = checker;
     this.manager = manager;
     this.subscribe = subscribe;
@@ -149842,7 +149998,7 @@ async function assertRemoteEventSource(gateway) {
 }
 
 // packages/plugin/src/owner-peer.ts
-import { randomUUID as randomUUID30 } from "node:crypto";
+import { randomUUID as randomUUID31 } from "node:crypto";
 function ownerPeerConstructor(connectionExports) {
   const candidate = typeof connectionExports.Peer === "function" ? connectionExports.Peer : connectionExports.OperatorPeer;
   return typeof candidate === "function" ? candidate : void 0;
@@ -149905,7 +150061,7 @@ function isDisposedContext(ctx) {
 }
 function createStandInOwnerPeer(ctx, interactions) {
   if (isDisposedContext(ctx)) return void 0;
-  const id7 = randomUUID30();
+  const id7 = randomUUID31();
   const lifetime2 = new AbortController();
   const abortLifetime = () => {
     if (!lifetime2.signal.aborted) {
