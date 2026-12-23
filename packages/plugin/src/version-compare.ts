@@ -48,8 +48,11 @@ function comparePrerelease(left: string[], right: string[]): number {
  * A value that fails to parse compares as equal to everything, so a malformed
  * registry tag can never force or suppress an update hint on its own.
  *
- * @param left First version string.
- * @param right Second version string.
+ * Update checks are directional. An installed Go fork already includes its
+ * own stable baseline. Keep normal ordering for all other candidates.
+ *
+ * @param left Installed version.
+ * @param right Candidate version.
  * @returns Negative, zero, or positive as `left` is older, equal, or newer.
  */
 export function compareVersions(left: string, right: string): number {
@@ -61,5 +64,6 @@ export function compareVersions(left: string, right: string): number {
       return Math.sign(parsedLeft.core[index] - parsedRight.core[index])
     }
   }
+  if (parsedRight.prerelease.length === 0 && /^go\.(?:0|[1-9]\d*)$/.test(parsedLeft.prerelease.join('.'))) return 0
   return comparePrerelease(parsedLeft.prerelease, parsedRight.prerelease)
 }

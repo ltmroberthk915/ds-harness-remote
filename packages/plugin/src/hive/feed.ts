@@ -132,11 +132,20 @@ export class HiveFeeds {
     return true
   }
 
+  // A second desktop process can report more replies in the same completed
+  // turn. Keep one closing boundary per turn for late joiners and older Go
+  // clients, whose transport cursor is independent of the transcript seq.
+  appendObserverEvent(name: string, event: unknown) {
+    const key = event && typeof event === 'object' && 'type' in event && event.type === 'turn.end'
+      && 'turn' in event && typeof event.turn === 'number' ? 'end/' + event.turn : undefined
+    this.append(name, event, key)
+  }
+
   // Replace one snapshot atomically. An old ACK must not unblock the new epoch.
   // Reset even if the replacement has exactly the same number of entries.
   replace(name: string, events: readonly unknown[], state: unknown): void {
     this.feeds.delete(name)
-    for (const event of events) this.append(name, event)
+    for (const event of events) this.appendObserverEvent(name, event)
     this.append(name, state, 'state')
     for (const link of this.links.values()) {
       for (const reader of link.readers.values()) {

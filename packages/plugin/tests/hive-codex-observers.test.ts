@@ -51,6 +51,49 @@ function fixture(ledger = new CodexSubmissions(), device = 'phone') {
 }
 
 describe('stock Go conversation follow', () => {
+  it('pushes only late desktop replies before a stable completed marker and restores canonical order on attach', async () => {
+    vi.useFakeTimers()
+    const { start, mock, frames, next, send } = fixture()
+    const snapshot = (answers: string[], revision: number) => ({
+      ...history('question'), seq: answers.length + 2, revision,
+      events: [
+        ...history('question').events,
+        ...answers.map((text, i) => ({ type: 'assistant.message', turn: 1, seq: i + 2, time: 1,
+          attemptId: String(i), canonical: true, blocks: [{ type: 'text', text }] })),
+        { type: 'turn.end', turn: 1, seq: answers.length + 2, time: 1, reason: { kind: 'completed' } },
+      ],
+    })
+    mock.readHiveHistory.mockResolvedValue(snapshot(['one'], 1))
+    const { epoch, first, view } = await start()
+    await frames(['ack', 1, epoch, first[3].head])
+    for (const [i, messages] of [['one', 'two'], ['one', 'two', 'three', 'four']].entries()) {
+      mock.readHiveHistory.mockResolvedValue(snapshot(messages, 2 + i))
+      mock.call.mockResolvedValueOnce({ thread: { id: 'chat', cwd: '/project', updatedAt: 2 + i } })
+      await vi.advanceTimersByTimeAsync(1550)
+      const delta = await next()
+      expect(delta[3].epoch).toBeUndefined()
+      const added = delta[2].map(([, row]) => row).filter(e => e.type !== 'host.state')
+      expect(added.map(e => e.type)).toEqual(i ? ['assistant.message', 'assistant.message', 'turn.end'] : ['assistant.message', 'turn.end'])
+      expect(added.map(e => e.seq)).toEqual(i ? [4, 5, 6] : [3, 4])
+      expect(added.slice(0, -1).map(e => e.attemptId)).toEqual(i ? ['2', '3'] : ['1'])
+      await frames(['ack', 1, epoch, delta[3].head])
+    }
+    await frames(['close', 1])
+    await send(attach)
+    await frames(['open', 1, view.feed, {}])
+    const full = await next()
+    expect(full[2].filter(([, e]) => e.type === 'turn.end')).toHaveLength(1)
+    expect(full[2].at(-2)?.[1].type).toBe('turn.end')
+    expect(full[2].filter(([, e]) => e.type === 'assistant.message')).toHaveLength(4)
+    await frames(['ack', 1, full[3].epoch, full[3].head])
+    mock.readHiveHistory.mockResolvedValue(snapshot(['edited', 'two', 'three', 'four', 'five'], 4))
+    mock.call.mockResolvedValueOnce({ thread: { id: 'chat', cwd: '/project', updatedAt: 4 } })
+    await vi.advanceTimersByTimeAsync(1600)
+    const correction = await next()
+    expect(correction[3].epoch).toBeTruthy()
+    expect(correction[2][1]?.[1]).toMatchObject({ blocks: [{ text: 'edited' }] })
+  })
+
   it('replaces a stale phone transcript, streams just the suffix and pauses after the reader leaves', async () => {
     vi.useFakeTimers()
     const { start, mock, frames, next } = fixture()

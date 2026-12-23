@@ -76903,7 +76903,7 @@ function parseIpv6(value) {
 }
 
 // packages/plugin/src/version.ts
-var PLUGIN_VERSION = "0.6.12-go.1";
+var PLUGIN_VERSION = "0.6.12-go.2";
 
 // packages/plugin/src/server-api.ts
 var TERMINAL_CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/u;
@@ -144364,11 +144364,18 @@ var HiveFeeds = class {
     }
     return true;
   }
+  // A second desktop process can report more replies in the same completed
+  // turn. Keep one closing boundary per turn for late joiners and older Go
+  // clients, whose transport cursor is independent of the transcript seq.
+  appendObserverEvent(name2, event2) {
+    const key = event2 && typeof event2 === "object" && "type" in event2 && event2.type === "turn.end" && "turn" in event2 && typeof event2.turn === "number" ? "end/" + event2.turn : void 0;
+    this.append(name2, event2, key);
+  }
   // Replace one snapshot atomically. An old ACK must not unblock the new epoch.
   // Reset even if the replacement has exactly the same number of entries.
   replace(name2, events, state2) {
     this.feeds.delete(name2);
-    for (const event2 of events) this.append(name2, event2);
+    for (const event2 of events) this.appendObserverEvent(name2, event2);
     this.append(name2, state2, "state");
     for (const link3 of this.links.values()) {
       for (const reader of link3.readers.values()) {
@@ -145269,6 +145276,15 @@ var archivedCodexPrefix = "archived:";
 var maxObservers = 8;
 var lingerMs = 45e3;
 var safetyReadMs = 3e4;
+function lateDesktopReplies(row, history2, signature) {
+  const offset2 = row.signature.length - 1;
+  const end = history2.events.at(-1);
+  if (offset2 < 1 || signature.length <= row.signature.length || row.active || history2.activeTurnId || end?.type !== "turn.end" || record5(end.reason).kind !== "completed" || typeof end.seq !== "number" || typeof end.turn !== "number") return;
+  const inserted = history2.events.slice(offset2, -1);
+  const oldSeq = end.seq - inserted.length;
+  if (JSON.stringify({ ...end, seq: oldSeq }) !== row.signature[offset2] || !inserted.every((event2, i) => event2.type === "assistant.message" && event2.canonical === true && event2.turn === end.turn && event2.seq === oldSeq + i) || !row.signature.every((value, i) => i === offset2 || value === signature[i])) return;
+  return [...inserted, end];
+}
 function view(row) {
   return {
     key: row.key,
@@ -145361,13 +145377,14 @@ var CodexObservers = class {
     const events = history2.events;
     const signature = events.map((event2) => JSON.stringify(event2));
     const prefix = row.lastRead > 0 && row.signature.length <= signature.length && row.signature.every((value, i) => value === signature[i]);
+    const late = !prefix && source === "poll" ? lateDesktopReplies(row, history2, signature) : void 0;
     const changed = !prefix || row.signature.length !== signature.length || history2.activeTurnId !== row.active;
     row.active = history2.activeTurnId;
     if (changed) {
       row.lastState = Date.now();
       const state2 = { type: "host.state", ...view(row) };
-      if (prefix) {
-        for (const event2 of events.slice(row.signature.length)) this.feeds.append(row.feed, event2);
+      if (prefix || late) {
+        for (const event2 of late ?? events.slice(row.signature.length)) this.feeds.appendObserverEvent(row.feed, event2);
         this.feeds.append(row.feed, state2, "state");
       } else this.feeds.replace(row.feed, events, state2);
       row.quiet = 0;
@@ -147968,6 +147985,7 @@ function compareVersions(left, right) {
       return Math.sign(parsedLeft.core[index] - parsedRight.core[index]);
     }
   }
+  if (parsedRight.prerelease.length === 0 && /^go\.(?:0|[1-9]\d*)$/.test(parsedLeft.prerelease.join("."))) return 0;
   return comparePrerelease(parsedLeft.prerelease, parsedRight.prerelease);
 }
 

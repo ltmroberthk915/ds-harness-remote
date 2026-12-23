@@ -9712,7 +9712,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     for (let index = 0; index < 3; index += 1)
       if (parsedLeft.core[index] !== parsedRight.core[index])
         return Math.sign(parsedLeft.core[index] - parsedRight.core[index]);
-    return comparePrerelease(parsedLeft.prerelease, parsedRight.prerelease);
+    return parsedRight.prerelease.length === 0 && /^go\.(?:0|[1-9]\d*)$/.test(parsedLeft.prerelease.join(".")) ? 0 : comparePrerelease(parsedLeft.prerelease, parsedRight.prerelease);
   }
 
   // packages/plugin/src/client/icons.ts

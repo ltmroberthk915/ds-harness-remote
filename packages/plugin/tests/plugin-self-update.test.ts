@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { LocalPluginUpgrade, type PluginManagerUpdate } from '../src/plugin-self-update.js'
+import { compareVersions } from '../src/version-compare.js'
 import type { PluginUpdateSnapshot } from '../src/update-check.js'
 
 const CURRENT = '0.6.3'
@@ -10,6 +11,31 @@ function checker(latest = LATEST): { snapshot(): PluginUpdateSnapshot } {
 }
 
 describe('local plugin online upgrade', () => {
+  it('skips only the stable baseline of a Go fork build and keeps later updates available', async () => {
+    const currentVersion = '0.6.12-go.2'
+    let latestVersion = '0.6.12'
+    const manager: PluginManagerUpdate = {
+      listBundles: vi.fn(async () => [{ name: 'ds-harness-remote', update: 'registry' }]),
+      updateBundle: vi.fn(async () => ({ result: { application: 'applied' } })),
+    }
+    const upgrade = new LocalPluginUpgrade({
+      snapshot: () => ({ currentVersion, latestVersion, checkedAt: 1 }),
+    }, () => manager, () => () => undefined)
+    expect(compareVersions(currentVersion, latestVersion)).toBe(0)
+    expect(upgrade.snapshot()?.upgrade).toBeUndefined()
+    expect(await upgrade.start(latestVersion)).toEqual({ status: 'rejected' })
+    expect(manager.listBundles).not.toHaveBeenCalled()
+    expect(manager.updateBundle).not.toHaveBeenCalled()
+
+    expect(compareVersions('v0.6.12-go.10', 'v0.6.12')).toBe(0)
+    expect(compareVersions(currentVersion, '0.6.12-go.10')).toBeLessThan(0)
+    for (const suffix of ['rc.2', 'go', 'go.dev', 'go.01', 'go.2.rc']) {
+      expect(compareVersions('0.6.12-' + suffix, '0.6.12')).toBeLessThan(0)
+    }
+    latestVersion = '0.6.13'
+    await vi.waitFor(() => expect(upgrade.snapshot()?.upgrade).toBe('ready'))
+  })
+
   it('updates only an updatable registry install of the checked version', async () => {
     const failures: string[] = []
     const scenarios: Array<{ name: string; run(): Promise<void> }> = [

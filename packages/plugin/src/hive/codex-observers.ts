@@ -35,6 +35,25 @@ interface Observer {
   pending?: Promise<void>
 }
 
+// A different Codex process can project the current turn as completed on
+// every read, inserting more canonical replies immediately before the same
+// end marker. Append the new messages and move the keyed closing boundary
+// instead of resetting a scrolling reader. Any real correction still resets.
+function lateDesktopReplies(row: Observer, history: History, signature: string[]) {
+  const offset = row.signature.length - 1
+  const end = history.events.at(-1)
+  if (offset < 1 || signature.length <= row.signature.length || row.active || history.activeTurnId
+    || end?.type !== 'turn.end' || record(end.reason).kind !== 'completed'
+    || typeof end.seq !== 'number' || typeof end.turn !== 'number') return
+  const inserted = history.events.slice(offset, -1)
+  const oldSeq = end.seq - inserted.length
+  if (JSON.stringify({ ...end, seq: oldSeq }) !== row.signature[offset]
+    || !inserted.every((event, i) => event.type === 'assistant.message' && event.canonical === true
+      && event.turn === end.turn && event.seq === oldSeq + i)
+    || !row.signature.every((value, i) => i === offset || value === signature[i])) return
+  return [...inserted, end]
+}
+
 function view(row: Observer) {
   // A desktop-owned turn has no interrupt/approval target on this connection.
   return { key: row.key, backendId: 'codex', sessionId: row.id, cwd: row.cwd,
@@ -114,13 +133,14 @@ export class CodexObservers {
     const signature = events.map(event => JSON.stringify(event))
     const prefix = row.lastRead > 0 && row.signature.length <= signature.length
       && row.signature.every((value, i) => value === signature[i])
+    const late = !prefix && source === 'poll' ? lateDesktopReplies(row, history, signature) : undefined
     const changed = !prefix || row.signature.length !== signature.length || history.activeTurnId !== row.active
     row.active = history.activeTurnId
     if (changed) {
       row.lastState = Date.now()
       const state = { type: 'host.state', ...view(row) }
-      if (prefix) {
-        for (const event of events.slice(row.signature.length)) this.feeds.append(row.feed, event)
+      if (prefix || late) {
+        for (const event of late ?? events.slice(row.signature.length)) this.feeds.appendObserverEvent(row.feed, event)
         this.feeds.append(row.feed, state, 'state')
       } else this.feeds.replace(row.feed, events, state)
       row.quiet = 0
