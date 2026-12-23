@@ -76903,7 +76903,7 @@ function parseIpv6(value) {
 }
 
 // packages/plugin/src/version.ts
-var PLUGIN_VERSION = "0.6.12-go.4";
+var PLUGIN_VERSION = "0.6.12-go.5";
 
 // packages/plugin/src/server-api.ts
 var TERMINAL_CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/u;
@@ -138082,6 +138082,73 @@ function unavailable3() {
 }
 
 // packages/plugin/src/connection-controller.ts
+var RelayCatalogues = class {
+  constructor(channel) {
+    this.channel = channel;
+  }
+  pending = [];
+  bytes = 0;
+  timer;
+  sending = false;
+  headSince = 0;
+  chatUntil = 0;
+  pages = 0;
+  get active() {
+    return this.channel.mode === "Relay" || this.pending.length > 0;
+  }
+  wait(bytes) {
+    if (this.pending.length >= 8 || this.bytes + bytes > 16 * 1024 * 1024) return void 0;
+    this.bytes += bytes;
+    return new Promise((resolve13) => {
+      this.pending.push({ bytes, ready: resolve13 });
+      if (this.pending.length === 1) this.next();
+      else if (this.channel.mode !== "Relay") this.schedule();
+    });
+  }
+  sent() {
+    const item = this.pending.shift();
+    if (!item) return;
+    this.bytes -= item.bytes;
+    this.sending = false;
+    this.next();
+  }
+  openingChat() {
+    this.chatUntil = performance.now() + 400;
+    this.schedule();
+  }
+  beginPage() {
+    this.pages++;
+    this.schedule();
+    return () => {
+      this.pages--;
+      this.chatUntil = performance.now() + 50;
+      this.schedule();
+    };
+  }
+  close() {
+    clearTimeout(this.timer);
+    for (const item of this.pending.splice(0)) item.ready();
+    this.bytes = 0;
+  }
+  next() {
+    this.headSince = performance.now();
+    this.schedule();
+  }
+  schedule() {
+    const head = this.pending[0];
+    if (!head || this.sending) return;
+    clearTimeout(this.timer);
+    const deadline = this.headSince + 1200;
+    const due = this.pages ? deadline : Math.min(deadline, Math.max(this.chatUntil, this.headSince + 32));
+    const delay2 = due - performance.now();
+    if (this.channel.mode === "Relay" && delay2 > 0) {
+      this.timer = setTimeout(() => this.schedule(), Math.ceil(delay2));
+      return;
+    }
+    this.sending = true;
+    head.ready();
+  }
+};
 var ConnectionController = class {
   constructor(identities, createRouter, logger2) {
     this.identities = identities;
@@ -138134,7 +138201,8 @@ var ConnectionController = class {
     const connection = {
       channel,
       router,
-      unsubscribe: () => void 0
+      unsubscribe: () => void 0,
+      catalogues: process.env.DSH_GO_OWNER_WATCH === "1" ? new RelayCatalogues(channel) : void 0
     };
     this.active.set(connectionId, connection);
     try {
@@ -138217,7 +138285,21 @@ var ConnectionController = class {
       const encodedResponse = encodeMessage(response);
       const limit = connection.channel.maxSecureMessageBytes ?? MAX_SECURE_MESSAGE_BYTES;
       if (encodedResponse.byteLength <= limit) {
+        const queue = connection.catalogues;
+        const action = queue?.active && response.type === "rpc.response" ? relayAction(message, encodedResponse.byteLength) : void 0;
+        if (queue && action === "chat") queue.openingChat();
+        if (queue && action === "catalogue") {
+          const ready = queue.wait(encodedResponse.byteLength);
+          if (!ready) {
+            const refused3 = createRpcError(message.id, "RATE_LIMITED", "Too many pending session catalogues.", void 0, true);
+            await this.deliverToChannel(connection.channel, refused3, void 0, message);
+            return;
+          }
+          await ready;
+          if (!this.isActive(connection)) return;
+        }
         await this.deliverToChannel(connection.channel, response, encodedResponse, message);
+        if (action === "catalogue") queue?.sent();
       } else {
         const endpoint = extractEndpoint(message);
         this.logger?.warn("host response exceeds secure channel", {
@@ -138284,6 +138366,7 @@ var ConnectionController = class {
     if (!this.isActive(connection)) {
       throw new Error("peer channel is not active");
     }
+    const finishPage = connection.catalogues && connection.channel.mode === "Relay" && isChatPage(message) ? connection.catalogues.beginPage() : void 0;
     try {
       await this.deliverToChannel(connection.channel, message, encoded);
     } catch (error62) {
@@ -138294,11 +138377,14 @@ var ConnectionController = class {
       });
       await this.disconnect(connection);
       throw error62 instanceof Error ? error62 : new Error("peer send failed", { cause: error62 });
+    } finally {
+      finishPage?.();
     }
   }
   async disconnect(connection, code, detail) {
     if (!this.isActive(connection)) return;
     this.active.delete(connection.channel.security.connectionId);
+    connection.catalogues?.close();
     connection.unsubscribe();
     try {
       await connection.router.closePeerStreams();
@@ -138357,6 +138443,18 @@ function extractEndpoint(message) {
 }
 function isRecord30(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function relayAction(request2, bytes) {
+  if (request2.type !== "rpc.request" || !isRecord30(request2.payload)) return;
+  const { method, params } = request2.payload;
+  if (!isRecord30(params)) return;
+  if (method === "harness.remote.call" && params.endpoint === "session/list" && bytes > 128 * 1024) return "catalogue";
+  if (method === "harness.remote.stream.open" && params.endpoint === "agentBackends/watch" && isRecord30(params.payload) && isRecord30(params.payload.args) && isRecord30(params.payload.args.request) && typeof params.payload.args.request.key === "string") return "chat";
+}
+function isChatPage(message) {
+  if (message.type !== "event" || !isRecord30(message.payload) || message.payload.event !== "harness.remote.frame" || !isRecord30(message.payload.data)) return false;
+  const value = message.payload.data.value;
+  return isRecord30(value) && Array.isArray(value.events) && (value.op === "events" || typeof value.feed === "string");
 }
 var ALLOWED_CONTROL_LOG_CODES = /* @__PURE__ */ new Set([
   ...errorCodes,
@@ -142794,7 +142892,7 @@ var HarnessRemoteBridge = class {
       if (messageFileWatch) {
         payload = await this.resolveMessageFilePayload(payload, params.endpoint, signal);
       }
-      const virtualSource = hive?.pairedWatch(params.payload, signal, this.logger, this.workspaceReadTransport?.mode) ?? await this.codexWorkspace?.open(params.endpoint, params.payload, signal);
+      const virtualSource = hive?.pairedWatch(params.payload, signal, this.logger, this.workspaceReadTransport?.mode, params.transferFrames) ?? await this.codexWorkspace?.open(params.endpoint, params.payload, signal);
       if (virtualSource === void 0 && params.endpoint === "workspaceFiles/changes" && !messageFileWatch && this.resolveWorkspaceRoot !== void 0) {
         payload = await this.assertNativeWorkspaceFileCall(params.endpoint, payload, signal);
       }
@@ -144469,9 +144567,14 @@ var HiveFeeds = class {
       link3.wake?.();
     }
   }
-  // Only poll a chat while a direct subscriber actually consumes its feed.
-  watched(name2) {
+  // Only ownerEvents can register a private reader. A linked Hive node
+  // opening a feed with the same name does not opt it into faster polling.
+  ownerWatched(name2) {
     for (const owner of this.owners) if (owner.name === name2) return true;
+    return false;
+  }
+  watched(name2) {
+    if (this.ownerWatched(name2)) return true;
     for (const link3 of this.links.values()) {
       if (link3.hiveOnly || link3.signal.aborted) continue;
       for (const reader of link3.readers.values()) if (reader.name === name2) return true;
@@ -144484,7 +144587,7 @@ var HiveFeeds = class {
     if (signal.aborted) return;
     if (!name2.startsWith(this.id + "/s/")) throw new Error("invalid-owner-feed");
     if (this.owners.size >= 8) throw new Error("owner-limit");
-    const reader = { name: name2 };
+    const reader = { name: name2, first: true };
     this.owners.add(reader);
     const close = () => {
       this.owners.delete(reader);
@@ -144531,6 +144634,7 @@ var HiveFeeds = class {
         }
         if (closed) close();
         yield { events, state: state2, reset: false, closed };
+        reader.first = false;
         if (closed) return;
       }
     } finally {
@@ -144541,6 +144645,9 @@ var HiveFeeds = class {
   // resets. Never supersede a partial replay. On explicit reattach the ordered
   // stream may still have a final ACK in flight, or no first page sent yet.
   drained(name2, options = {}) {
+    if (!options.reattach) {
+      for (const owner of this.owners) if (owner.name === name2 && owner.first) return false;
+    }
     const head = this.feeds.get(name2)?.head;
     for (const link3 of this.links.values()) {
       if (link3.hiveOnly || link3.signal.aborted) continue;
@@ -145471,6 +145578,14 @@ var archivedCodexPrefix = "archived:";
 var maxObservers = 8;
 var lingerMs = 45e3;
 var safetyReadMs = 3e4;
+function ownerReadDelay(row, writing, newRevision = false) {
+  const cost = Math.min(12e3, 3 * row.readMs);
+  if (newRevision) return cost;
+  const size2 = row.earlier.length + row.signature.length;
+  const floor = size2 >= 5e3 ? writing ? 3e3 : 1e4 : size2 >= 1e3 || row.earlier.length ? writing ? 1800 : 5e3 : 0;
+  const cadence = writing || row.quietReads < 3 ? 900 : row.quietReads < 6 ? 1800 : 4e3;
+  return Math.max(cost, floor, cadence);
+}
 function previousTail(row, history2) {
   if (!row.lastRead) return;
   const earlier = history2.earlierEvents ?? [];
@@ -145548,6 +145663,7 @@ var CodexObservers = class {
       if (this.rows.get(key) !== row) throw new Error("stale-observer");
     }
     try {
+      const started = Date.now();
       const history2 = await this.read(id7, row?.cwd);
       if (this.closed || row && this.rows.get(key) !== row) throw new Error("closed");
       const cwd2 = history2.cwd || "~";
@@ -145568,6 +145684,8 @@ var CodexObservers = class {
           lastRead: 0,
           lastReader: Date.now(),
           quiet: 0,
+          quietReads: 0,
+          readMs: 0,
           errors: 0,
           promoting: false
         };
@@ -145575,7 +145693,8 @@ var CodexObservers = class {
       }
       row.lastReader = Date.now();
       this.apply(row, history2, "attach");
-      row.errors = row.quiet = 0;
+      row.readMs = Math.max(0, Date.now() - started);
+      row.errors = row.quiet = row.quietReads = 0;
       this.schedule(row, 1500);
       return view(row);
     } catch (error62) {
@@ -145633,6 +145752,7 @@ var CodexObservers = class {
       else this.schedule(row, 4e3);
       return;
     }
+    const owner = this.feeds.ownerWatched(row.feed);
     row.lastReader = Date.now();
     if (!this.feeds.drained(row.feed)) {
       this.schedule(row, 1e3);
@@ -145641,36 +145761,50 @@ var CodexObservers = class {
     if (!row.refreshPending && row.lastReader - row.lastState >= 2e4) {
       this.feeds.append(row.feed, { type: "host.state", ...view(row) }, "state");
       row.lastState = row.lastReader;
-      this.schedule(row, 1e3);
-      return;
+      if (!owner) {
+        this.schedule(row, 1e3);
+        return;
+      }
     }
     if (row.readOnly && !row.refreshPending) {
       this.schedule(row, 5e3);
       return;
     }
+    const canPublish = () => {
+      if (!current()) return false;
+      if (!owner || this.feeds.ownerWatched(row.feed)) return true;
+      this.schedule(row, 1500);
+      return false;
+    };
     try {
       if (row.refreshPending) {
+        const started = Date.now();
         const history2 = await this.read(row.id, row.cwd);
-        if (!current()) return;
+        if (!canPublish()) return;
         this.apply(row, history2, "poll");
-        row.errors = 0;
+        row.readMs = Math.max(0, Date.now() - started);
+        row.errors = row.quietReads = 0;
         this.schedule(row, 1500);
         return;
       }
       const info = record5(record5(await this.revision(row.id)).thread);
-      if (!current()) return;
+      if (!canPublish()) return;
       if (info.id !== row.id || info.cwd !== row.cwd) {
         this.drop(row.key);
         return;
       }
       const stamp = typeof info.updatedAt === "number" ? info.updatedAt : void 0;
       const writing = record5(info.status).type === "active" || !!row.active;
-      const full = writing || stamp === void 0 || stamp !== row.revision || Date.now() - row.lastRead >= safetyReadMs;
+      const age = Date.now() - row.lastRead;
+      const full = owner ? age >= ownerReadDelay(row, writing, stamp !== void 0 && stamp !== row.revision) : writing || stamp === void 0 || stamp !== row.revision || age >= safetyReadMs;
       let changed = false;
       if (full) {
+        const started = Date.now();
         const history2 = await this.read(row.id, row.cwd);
-        if (!current()) return;
+        if (!canPublish()) return;
         changed = this.apply(row, history2, "poll");
+        row.readMs = Math.max(0, Date.now() - started);
+        row.quietReads = changed ? 0 : row.quietReads + 1;
         if (row.refreshPending) {
           this.schedule(row, 1e3);
           return;
@@ -145679,7 +145813,10 @@ var CodexObservers = class {
       }
       row.errors = 0;
       if (!changed) row.quiet++;
-      this.schedule(row, writing || changed ? 1500 : row.quiet < 4 ? 2500 : 6e3);
+      if (owner) {
+        const due = ownerReadDelay(row, writing) - (Date.now() - row.lastRead);
+        this.schedule(row, Math.max(750, Math.min(row.quietReads < 3 ? 1500 : 2500, due)));
+      } else this.schedule(row, writing || changed ? 1500 : row.quiet < 4 ? 2500 : 6e3);
     } catch (error62) {
       if (!current()) return;
       const code = string4(record5(error62).code);
@@ -146251,14 +146388,14 @@ var HiveHost = class {
   }
   // Only the local build negotiates Go's native per-session protocol, on
   // the authenticated owner RPC. Guest frames cannot create this iterator.
-  pairedWatch(payload, signal, logger2, mode2) {
+  pairedWatch(payload, signal, logger2, mode2, transferFrames = false) {
     if (!this.directGo) {
       return this.watch(payload, signal);
     }
     const owner = ownerSubscription.safeParse(payload);
     if (owner.success) {
       const key = owner.data.args.request.key;
-      return this.ownerWatch(key, AbortSignal.any([signal, this.lifetime.signal]), logger2, mode2);
+      return this.ownerWatch(key, AbortSignal.any([signal, this.lifetime.signal]), logger2, mode2, transferFrames);
     }
     const { hiveOnly } = hiveSubscription.parse(payload).args.request;
     if (hiveOnly) return this.watch(payload, signal);
@@ -146267,7 +146404,7 @@ var HiveHost = class {
       yield { v: 0 };
     })();
   }
-  async *ownerWatch(key, signal, logger2, mode2) {
+  async *ownerWatch(key, signal, logger2, mode2, transferFrames = false) {
     const started = Date.now();
     await new Promise((resolve13) => setImmediate(resolve13));
     if (signal.aborted) return;
@@ -146279,6 +146416,7 @@ var HiveHost = class {
     logger2?.info("Go chat snapshot ready", { readMs, relay: mode2?.() === "Relay" });
     let first2 = true;
     let title = string4(view2.title);
+    let turnState;
     for await (const change of this.feeds.ownerEvents(view2.feed, signal)) {
       if (signal.aborted || change.reset) return;
       if (change.closed) {
@@ -146290,6 +146428,9 @@ var HiveHost = class {
       const prefix = first2 ? session2?.replay ?? this.observers.earlier(key) : [];
       const snapshot2 = first2;
       const nextTitle = string4(current.title);
+      const nextState = JSON.stringify([current.instanceId, current.activeTurn, current.status]);
+      if (!snapshot2 && !change.events.length && title === nextTitle && nextState === turnState) continue;
+      turnState = nextState;
       if (!first2 && nextTitle && nextTitle !== title) {
         yield {
           op: "events",
@@ -146301,7 +146442,8 @@ var HiveHost = class {
       title = nextTitle;
       let count = 0;
       let pages = 0;
-      const budget = mode2?.() === "Relay" ? 12 * 1024 : 48 * 1024;
+      const relay = mode2?.() === "Relay";
+      const budget = snapshot2 ? transferFrames ? (relay ? 8 : 16) * 1024 * 1024 : MAX_SECURE_MESSAGE_BYTES - 256 * 1024 : (relay ? 12 : 48) * 1024;
       for (const events of ownerPages(prefix, change.events, budget)) {
         pages++;
         if (signal.aborted) return;

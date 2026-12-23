@@ -24,6 +24,7 @@ interface Feed {
 }
 interface OwnerReader {
   name: string
+  first: boolean
   wake?: () => void
 }
 interface Reader {
@@ -116,9 +117,15 @@ export class HiveFeeds {
     }
   }
 
-  // Only poll a chat while a direct subscriber actually consumes its feed.
-  watched(name: string): boolean {
+  // Only ownerEvents can register a private reader. A linked Hive node
+  // opening a feed with the same name does not opt it into faster polling.
+  ownerWatched(name: string): boolean {
     for (const owner of this.owners) if (owner.name === name) return true
+    return false
+  }
+
+  watched(name: string): boolean {
+    if (this.ownerWatched(name)) return true
     for (const link of this.links.values()) {
       if (link.hiveOnly || link.signal.aborted) continue
       for (const reader of link.readers.values()) if (reader.name === name) return true
@@ -134,7 +141,7 @@ export class HiveFeeds {
     if (signal.aborted) return
     if (!name.startsWith(this.id + '/s/')) throw new Error('invalid-owner-feed')
     if (this.owners.size >= 8) throw new Error('owner-limit')
-    const reader: OwnerReader = { name }
+    const reader: OwnerReader = { name, first: true }
     this.owners.add(reader)
     const close = () => {
       this.owners.delete(reader)
@@ -179,6 +186,9 @@ export class HiveFeeds {
         }
         if (closed) close()
         yield { events, state, reset: false, closed }
+        // The owner may split this snapshot into several transport frames.
+        // Resume polling only when it asks for the first delta.
+        reader.first = false
         if (closed) return
       }
     } finally {
@@ -190,6 +200,9 @@ export class HiveFeeds {
   // resets. Never supersede a partial replay. On explicit reattach the ordered
   // stream may still have a final ACK in flight, or no first page sent yet.
   drained(name: string, options: { reattach?: boolean } = {}): boolean {
+    if (!options.reattach) {
+      for (const owner of this.owners) if (owner.name === name && owner.first) return false
+    }
     const head = this.feeds.get(name)?.head
     for (const link of this.links.values()) {
       if (link.hiveOnly || link.signal.aborted) continue

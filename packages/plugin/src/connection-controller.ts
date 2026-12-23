@@ -14,6 +14,88 @@ interface ActiveConnection {
   channel: AuthenticatedPeerChannel
   router: RpcRouter
   unsubscribe: () => void
+  catalogues?: RelayCatalogues
+}
+
+// Keep large directory replies outside the encrypted send queue until due.
+// The next page of a chat is only produced after the preceding send resolves.
+// Each caller retains its own RPC response and never replays the request.
+class RelayCatalogues {
+  private readonly pending: Array<{ bytes: number; ready: () => void }> = []
+  private bytes = 0
+  private timer?: ReturnType<typeof setTimeout>
+  private sending = false
+  private headSince = 0
+  private chatUntil = 0
+  private pages = 0
+
+  constructor(private readonly channel: AuthenticatedPeerChannel) {}
+
+  get active(): boolean {
+    // After a live upgrade, drain the old Relay backlog in order without
+    // applying a priority delay to the new direct transport.
+    return this.channel.mode === 'Relay' || this.pending.length > 0
+  }
+
+  wait(bytes: number): Promise<void> | undefined {
+    if (this.pending.length >= 8 || this.bytes + bytes > 16 * 1024 * 1024) return undefined
+    this.bytes += bytes
+    return new Promise(resolve => {
+      this.pending.push({ bytes, ready: resolve })
+      if (this.pending.length === 1) this.next()
+      else if (this.channel.mode !== 'Relay') this.schedule()
+    })
+  }
+
+  sent(): void {
+    const item = this.pending.shift()
+    if (!item) return
+    this.bytes -= item.bytes
+    this.sending = false
+    this.next()
+  }
+
+  openingChat(): void {
+    this.chatUntil = performance.now() + 400
+    this.schedule()
+  }
+
+  beginPage(): () => void {
+    this.pages++
+    this.schedule()
+    return () => {
+      this.pages--
+      this.chatUntil = performance.now() + 50
+      this.schedule()
+    }
+  }
+
+  close(): void {
+    clearTimeout(this.timer)
+    // Wake all waiters so they observe the disconnected ActiveConnection.
+    for (const item of this.pending.splice(0)) item.ready()
+    this.bytes = 0
+  }
+
+  private next(): void {
+    this.headSince = performance.now()
+    this.schedule()
+  }
+
+  private schedule(): void {
+    const head = this.pending[0]
+    if (!head || this.sending) return
+    clearTimeout(this.timer)
+    const deadline = this.headSince + 1_200
+    const due = this.pages ? deadline : Math.min(deadline, Math.max(this.chatUntil, this.headSince + 32))
+    const delay = due - performance.now()
+    if (this.channel.mode === 'Relay' && delay > 0) {
+      this.timer = setTimeout(() => this.schedule(), Math.ceil(delay))
+      return
+    }
+    this.sending = true
+    head.ready()
+  }
 }
 
 export interface PeerConnectionContext {
@@ -110,6 +192,7 @@ export class ConnectionController {
       channel,
       router,
       unsubscribe: () => undefined,
+      catalogues: process.env.DSH_GO_OWNER_WATCH === '1' ? new RelayCatalogues(channel) : undefined,
     }
     this.active.set(connectionId, connection)
     try {
@@ -197,7 +280,21 @@ export class ConnectionController {
       const encodedResponse = encodeMessage(response)
       const limit = connection.channel.maxSecureMessageBytes ?? MAX_SECURE_MESSAGE_BYTES
       if (encodedResponse.byteLength <= limit) {
+        const queue = connection.catalogues
+        const action = queue?.active && response.type === 'rpc.response' ? relayAction(message, encodedResponse.byteLength) : undefined
+        if (queue && action === 'chat') queue.openingChat()
+        if (queue && action === 'catalogue') {
+          const ready = queue.wait(encodedResponse.byteLength)
+          if (!ready) {
+            const refused = createRpcError(message.id, 'RATE_LIMITED', 'Too many pending session catalogues.', undefined, true)
+            await this.deliverToChannel(connection.channel, refused, undefined, message)
+            return
+          }
+          await ready
+          if (!this.isActive(connection)) return
+        }
         await this.deliverToChannel(connection.channel, response, encodedResponse, message)
+        if (action === 'catalogue') queue?.sent()
       } else {
         const endpoint = extractEndpoint(message)
         this.logger?.warn('host response exceeds secure channel', {
@@ -272,6 +369,8 @@ export class ConnectionController {
     if (!this.isActive(connection)) {
       throw new Error('peer channel is not active')
     }
+    const finishPage = connection.catalogues && connection.channel.mode === 'Relay' && isChatPage(message)
+      ? connection.catalogues.beginPage() : undefined
     try {
       await this.deliverToChannel(connection.channel, message, encoded)
     } catch (error) {
@@ -282,6 +381,8 @@ export class ConnectionController {
       })
       await this.disconnect(connection)
       throw error instanceof Error ? error : new Error('peer send failed', { cause: error })
+    } finally {
+      finishPage?.()
     }
   }
 
@@ -292,6 +393,7 @@ export class ConnectionController {
   ): Promise<void> {
     if (!this.isActive(connection)) return
     this.active.delete(connection.channel.security.connectionId)
+    connection.catalogues?.close()
     connection.unsubscribe()
     try {
       await connection.router.closePeerStreams()
@@ -349,6 +451,23 @@ function extractEndpoint(message: RemoteMessage): string | undefined {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function relayAction(request: RemoteMessage, bytes: number): 'catalogue' | 'chat' | undefined {
+  if (request.type !== 'rpc.request' || !isRecord(request.payload)) return
+  const { method, params } = request.payload
+  if (!isRecord(params)) return
+  if (method === 'harness.remote.call' && params.endpoint === 'session/list' && bytes > 128 * 1024) return 'catalogue'
+  if (method === 'harness.remote.stream.open' && params.endpoint === 'agentBackends/watch'
+    && isRecord(params.payload) && isRecord(params.payload.args) && isRecord(params.payload.args.request)
+    && typeof params.payload.args.request.key === 'string') return 'chat'
+}
+
+function isChatPage(message: RemoteMessage): boolean {
+  if (message.type !== 'event' || !isRecord(message.payload) || message.payload.event !== 'harness.remote.frame'
+    || !isRecord(message.payload.data)) return false
+  const value = message.payload.data.value
+  return isRecord(value) && Array.isArray(value.events) && (value.op === 'events' || typeof value.feed === 'string')
 }
 
 const ALLOWED_CONTROL_LOG_CODES = new Set<string>([

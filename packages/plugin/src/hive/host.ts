@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { MAX_SECURE_MESSAGE_BYTES } from '@ds-harness-remote/protocol'
 import { NotLive } from './not-live.js'
 import { z } from 'zod'
 import type { AgentAcpFrameData, AgentAcpStreamClosedData, CodexAppFrameData, CodexAppStreamClosedData } from '@ds-harness-remote/protocol'
@@ -508,14 +509,14 @@ export class HiveHost {
   // Only the local build negotiates Go's native per-session protocol, on
   // the authenticated owner RPC. Guest frames cannot create this iterator.
   pairedWatch(payload: unknown, signal: AbortSignal, logger?: SafeLogger,
-    mode?: () => string | undefined): AsyncIterable<unknown> {
+    mode?: () => string | undefined, transferFrames = false): AsyncIterable<unknown> {
     if (!this.directGo) {
       return this.watch(payload, signal)
     }
     const owner = ownerSubscription.safeParse(payload)
     if (owner.success) {
       const key = owner.data.args.request.key
-      return this.ownerWatch(key, AbortSignal.any([signal, this.lifetime.signal]), logger, mode)
+      return this.ownerWatch(key, AbortSignal.any([signal, this.lifetime.signal]), logger, mode, transferFrames)
     }
     const { hiveOnly } = hiveSubscription.parse(payload).args.request
     if (hiveOnly) return this.watch(payload, signal)
@@ -525,7 +526,7 @@ export class HiveHost {
     return (async function *() { yield { v: 0 } })()
   }
 
-  private async *ownerWatch(key: string, signal: AbortSignal, logger?: SafeLogger, mode?: () => string | undefined) {
+  private async *ownerWatch(key: string, signal: AbortSignal, logger?: SafeLogger, mode?: () => string | undefined, transferFrames = false) {
     // Let stream.open enqueue its small ACK before a warm snapshot, including
     // when no App Server round trip is needed for an already open writer.
     const started = Date.now()
@@ -540,6 +541,7 @@ export class HiveHost {
     logger?.info('Go chat snapshot ready', { readMs, relay: mode?.() === 'Relay' })
     let first = true
     let title = string(view.title)
+    let turnState: string | undefined
     for await (const change of this.feeds.ownerEvents(view.feed, signal)) {
       if (signal.aborted || change.reset) return // Go reattaches on stream loss.
       if (change.closed) {
@@ -551,6 +553,11 @@ export class HiveHost {
       const prefix = first ? session?.replay ?? this.observers.earlier(key) : []
       const snapshot = first
       const nextTitle = string(current.title)
+      // Stock Go rebuilds and saves the whole transcript even for an empty
+      // delta. Omit redundant idle state ticks but keep actual turn changes.
+      const nextState = JSON.stringify([current.instanceId, current.activeTurn, current.status])
+      if (!snapshot && !change.events.length && title === nextTitle && nextState === turnState) continue
+      turnState = nextState
       if (!first && nextTitle && nextTitle !== title) {
         yield { op: 'events', activeTurn: current.activeTurn, instanceId: current.instanceId,
           events: [{ type: 'session.title', title: nextTitle }] }
@@ -558,7 +565,14 @@ export class HiveHost {
       title = nextTitle
       let count = 0
       let pages = 0
-      const budget = mode?.() === 'Relay' ? 12 * 1024 : 48 * 1024
+      // Only the first logical frame populates the stock client's static
+      // history. Subsequent frames animate on first scroll into view. Let
+      // the wire layer fragment the snapshot and use its negotiated transfer
+      // mechanism for larger histories. Additional pages are never dropped.
+      const relay = mode?.() === 'Relay'
+      const budget = snapshot
+        ? transferFrames ? (relay ? 8 : 16) * 1024 * 1024 : MAX_SECURE_MESSAGE_BYTES - 256 * 1024
+        : (relay ? 12 : 48) * 1024
       for (const events of ownerPages(prefix, change.events, budget)) {
         pages++
         if (signal.aborted) return

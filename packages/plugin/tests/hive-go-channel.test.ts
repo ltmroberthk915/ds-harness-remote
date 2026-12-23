@@ -43,7 +43,7 @@ describe('stock Go per-session transport', () => {
         const frame = (await reader.next()).value as { key?: string; op?: string; events: { seq: number }[] }
         if (count === 0) expect(frame.key).toBe('codex/chat')
         else expect(frame.op).toBe('events')
-        expect(Buffer.byteLength(JSON.stringify(frame))).toBeLessThan(100 * 1024)
+        expect(Buffer.byteLength(JSON.stringify(frame))).toBeLessThan(4 * 1024 * 1024)
         expect(frame.events.length).toBeGreaterThan(0)
         expect(frame.events.every(({ seq }, i) => seq === count + i + 1)).toBe(true)
         count += frame.events.length
@@ -55,17 +55,28 @@ describe('stock Go per-session transport', () => {
     expect(peer.openStream).not.toHaveBeenCalled()
   })
 
-  it('yields to the open acknowledgement, sends small Relay pages and stops when switching chats', async () => {
+  it('yields to the open acknowledgement and uses a static snapshot for ordinary long chats on Relay', async () => {
     const { host, peer } = paired(5000)
     const controller = new AbortController()
     const stream = host.pairedWatch(wrap({ key: 'codex/chat' }), controller.signal, undefined, () => 'Relay')[Symbol.asyncIterator]()
     const first = stream.next()
     await Promise.resolve()
     expect(peer.readHiveHistory).not.toHaveBeenCalled()
-    const frames = [(await first).value, (await stream.next()).value]
+    const frames = [(await first).value]
     expect(frames[0]).toMatchObject({ title: 'A long conversation', key: 'codex/chat' })
-    expect(frames[1]).toMatchObject({ op: 'events' })
-    for (const frame of frames) expect(Buffer.byteLength(JSON.stringify(frame))).toBeLessThan(14 * 1024)
+    expect(frames[0]).toHaveProperty('events.length', 5000)
+    expect(Buffer.byteLength(JSON.stringify(frames[0]))).toBeLessThan(4 * 1024 * 1024)
+    controller.abort()
+    expect((await stream.next()).done).toBe(true)
+  })
+
+  it('uses one logical refresh for larger attachments when transferFrames is negotiated', async () => {
+    const { host } = paired(21500)
+    const controller = new AbortController()
+    const stream = host.pairedWatch(wrap({ key: 'codex/chat' }), controller.signal, undefined, () => 'Relay', true)[Symbol.asyncIterator]()
+    const frame = (await stream.next()).value
+    expect(frame).toHaveProperty('events.length', 21500)
+    expect(Buffer.byteLength(JSON.stringify(frame))).toBeGreaterThan(4 * 1024 * 1024)
     controller.abort()
     expect((await stream.next()).done).toBe(true)
   })

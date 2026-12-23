@@ -32,11 +32,27 @@ interface Observer {
   lastRead: number
   lastReader: number
   quiet: number
+  quietReads: number
+  readMs: number
   errors: number
   promoting: boolean
   refreshPending?: boolean
   timer?: ReturnType<typeof setTimeout>
   pending?: Promise<void>
+}
+
+// Another App Server can keep updatedAt and status unchanged throughout a
+// desktop turn. Only a private Go reader probes the actual history sooner.
+// Count unchanged full reads, not cheap metadata checks, and budget for the
+// cost of fetching and comparing a long transcript (including the prefix).
+function ownerReadDelay(row: Observer, writing: boolean, newRevision = false) {
+  const cost = Math.min(12_000, 3 * row.readMs)
+  if (newRevision) return cost
+  const size = row.earlier.length + row.signature.length
+  const floor = size >= 5000 ? (writing ? 3000 : 10_000)
+    : size >= 1000 || row.earlier.length ? (writing ? 1800 : 5000) : 0
+  const cadence = writing || row.quietReads < 3 ? 900 : row.quietReads < 6 ? 1800 : 4000
+  return Math.max(cost, floor, cadence)
 }
 
 // Only the bounded tail is published to Hive. After that window advances,
@@ -127,6 +143,7 @@ export class CodexObservers {
     try {
       // A reattach is an explicit refresh, even when the phone has a cached
       // transcript. Never serve another device's copy or reuse a stale grant.
+      const started = Date.now()
       const history = await this.read(id, row?.cwd)
       if (this.closed || (row && this.rows.get(key) !== row)) throw new Error('closed')
       const cwd = history.cwd || '~'
@@ -135,12 +152,13 @@ export class CodexObservers {
         const instanceId = 'codex/' + hiveId()
         row = { id, key, cwd, archived, readOnly: archived || !!history.historyOnly || cwd === '~',
           feed: this.feeds.id + '/s/' + instanceId, instanceId, earlier: [], signature: [], lastState: 0, lastRead: 0,
-          lastReader: Date.now(), quiet: 0, errors: 0, promoting: false }
+          lastReader: Date.now(), quiet: 0, quietReads: 0, readMs: 0, errors: 0, promoting: false }
         this.rows.set(key, row)
       }
       row.lastReader = Date.now()
       this.apply(row, history, 'attach')
-      row.errors = row.quiet = 0
+      row.readMs = Math.max(0, Date.now() - started)
+      row.errors = row.quiet = row.quietReads = 0
       this.schedule(row, 1500)
       return view(row)
     } catch (error) {
@@ -203,6 +221,7 @@ export class CodexObservers {
       else this.schedule(row, 4000)
       return
     }
+    const owner = this.feeds.ownerWatched(row.feed)
     row.lastReader = Date.now()
     // Do not race a slow replay with polling, heartbeats or epoch changes.
     if (!this.feeds.drained(row.feed)) { this.schedule(row, 1000); return }
@@ -211,37 +230,55 @@ export class CodexObservers {
     if (!row.refreshPending && row.lastReader - row.lastState >= 20_000) {
       this.feeds.append(row.feed, { type: 'host.state', ...view(row) }, 'state')
       row.lastState = row.lastReader
-      this.schedule(row, 1000)
-      return
+      if (!owner) { this.schedule(row, 1000); return }
     }
     // Archived/home entries cannot be resumed. Do not probe them via thread/read.
     if (row.readOnly && !row.refreshPending) { this.schedule(row, 5000); return }
+    // A detached owner must not publish a late accelerated read into a
+    // surviving ordinary feed. The next attach always rechecks authorization.
+    const canPublish = () => {
+      if (!current()) return false
+      if (!owner || this.feeds.ownerWatched(row.feed)) return true
+      this.schedule(row, 1500)
+      return false
+    }
     try {
       if (row.refreshPending) {
+        const started = Date.now()
         const history = await this.read(row.id, row.cwd)
-        if (!current()) return
+        if (!canPublish()) return
         this.apply(row, history, 'poll')
-        row.errors = 0
+        row.readMs = Math.max(0, Date.now() - started)
+        row.errors = row.quietReads = 0
         this.schedule(row, 1500)
         return
       }
       const info = record(record(await this.revision(row.id)).thread)
-      if (!current()) return
+      if (!canPublish()) return
       if (info.id !== row.id || info.cwd !== row.cwd) { this.drop(row.key); return }
       const stamp = typeof info.updatedAt === 'number' ? info.updatedAt : undefined
       const writing = record(info.status).type === 'active' || !!row.active
-      const full = writing || stamp === undefined || stamp !== row.revision || Date.now() - row.lastRead >= safetyReadMs
+      const age = Date.now() - row.lastRead
+      const full = owner
+        ? age >= ownerReadDelay(row, writing, stamp !== undefined && stamp !== row.revision)
+        : writing || stamp === undefined || stamp !== row.revision || age >= safetyReadMs
       let changed = false
       if (full) {
+        const started = Date.now()
         const history = await this.read(row.id, row.cwd)
-        if (!current()) return
+        if (!canPublish()) return
         changed = this.apply(row, history, 'poll')
+        row.readMs = Math.max(0, Date.now() - started)
+        row.quietReads = changed ? 0 : row.quietReads + 1
         if (row.refreshPending) { this.schedule(row, 1000); return }
         row.revision = history.revision ?? stamp
       }
       row.errors = 0
       if (!changed) row.quiet++
-      this.schedule(row, writing || changed ? 1500 : row.quiet < 4 ? 2500 : 6000)
+      if (owner) {
+        const due = ownerReadDelay(row, writing) - (Date.now() - row.lastRead)
+        this.schedule(row, Math.max(750, Math.min(row.quietReads < 3 ? 1500 : 2500, due)))
+      } else this.schedule(row, writing || changed ? 1500 : row.quiet < 4 ? 2500 : 6000)
     } catch (error) {
       if (!current()) return
       const code = string(record(error).code)

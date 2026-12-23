@@ -37,8 +37,9 @@ async function fixture(initial: JsonRecord[], window = 3, title?: string) {
   const update = async (all: JsonRecord[], count = window, name?: string) => {
     revision++
     read.mockResolvedValue(history(all, count, name))
+    const delta = owner.next()
     await vi.advanceTimersByTimeAsync(1510)
-    return (await owner.next()).value
+    return (await delta).value
   }
   return { first, feeds, view, observers, read, update }
 }
@@ -114,8 +115,9 @@ describe('private Codex history before the bounded feed', () => {
     expect((await owner.next()).value.events).toHaveLength(1000)
     expect(observers.earlier(key)).toHaveLength(1)
     count++
+    const delta = owner.next()
     await vi.advanceTimersByTimeAsync(1510)
-    expect((await owner.next()).value).toMatchObject({ events: [{ seq: 1002, attemptId: '1000' }], reset: false })
+    expect((await delta).value).toMatchObject({ events: [{ seq: 1002, attemptId: '1000' }], reset: false })
     expect(observers.earlier(key)).toHaveLength(2)
   })
 

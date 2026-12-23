@@ -1,0 +1,169 @@
+import { createEvent, createRpcRequest, createRpcResponse, encodeMessage, type RemoteMessage } from '@ds-harness-remote/protocol'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { runScenarios } from '../../../scripts/test-scenarios.mjs'
+import { ConnectionController } from '../src/connection-controller.js'
+import type { IdentityStore } from '../src/identity-store.js'
+import type { RpcRouter } from '../src/rpc-router.js'
+import type { AuthenticatedPeerChannel } from '../src/types.js'
+
+const list = (id: string, endpoint = 'session/list') => createRpcRequest('harness.remote.call', { endpoint }, id)
+const watch = () => createRpcRequest('harness.remote.stream.open', {
+  endpoint: 'agentBackends/watch', streamId: 'chat', payload: { args: { request: { key: 'local-chat' } } },
+}, 'watch')
+const page = (seq: number) => createEvent('harness.remote.frame', {
+  streamId: 'chat', hasValue: true, value: { ...(seq === 1 ? { feed: 'chat' } : { op: 'events' }), events: [{ seq }] },
+})
+
+function fixture() {
+  const publishers = new Map<string, (message: RemoteMessage) => Promise<void>>()
+  const controller = new ConnectionController(
+    { isTrusted: () => true } as unknown as IdentityStore,
+    (context, publish) => {
+      publishers.set(context.connectionId, publish)
+      return {
+        closePeerStreams: async () => {},
+        handle: async (message: RemoteMessage) => {
+          const size = message.id.startsWith('huge') ? 3 * 1024 * 1024
+            : message.id === 'watch' || message.id === 'tiny' ? 1 : 160 * 1024
+          return createRpcResponse(message.id, { value: { items: [{ sessionId: message.id, title: 'x'.repeat(size) }] } })
+        },
+      } as unknown as RpcRouter
+    },
+  )
+  return {
+    controller,
+    async connect(id = 'phone', mode: AuthenticatedPeerChannel['mode'] = 'Relay') {
+      const sent: RemoteMessage[] = []
+      let push!: (message: RemoteMessage) => void
+      const transport = vi.fn(async (message: RemoteMessage, encoded?: Uint8Array) => {
+        sent.push(message)
+        if (encoded) expect(Buffer.compare(encoded, encodeMessage(message))).toBe(0)
+      })
+      const channel = {
+        security: { protocol: 'Noise_IK_25519_ChaChaPoly_SHA256', connectionId: id, membershipId: 'trusted' },
+        peerDeviceId: 'owner', peerIdentityKey: 'trusted', mode,
+        onMessage: handler => { push = handler; return () => {} },
+        sendEncoded: transport, send: transport, close: vi.fn(async () => {}),
+      } satisfies AuthenticatedPeerChannel
+      await controller.accept(channel)
+      const order = () => sent.map(({ payload }) => {
+        const row = payload as { requestId?: string; data: { value: { events: Array<{ seq: number }> } } }
+        return row.requestId ?? row.data.value.events[0].seq
+      })
+      return { channel, push, transport, sent, order, publish: publishers.get(id)! }
+    },
+  }
+}
+
+beforeEach(() => {
+  vi.stubEnv('DSH_GO_OWNER_WATCH', '1')
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllEnvs()
+})
+
+it('keeps one large Relay list in flight and lets all five chat pages run before the remaining three lists', async () => {
+  const phone = await fixture().connect()
+  let release!: () => void
+  phone.transport.mockImplementationOnce(async message => {
+    phone.sent.push(message)
+    await new Promise<void>(resolve => { release = resolve })
+  })
+  for (let i = 1; i <= 4; i++) phone.push(list('list-' + i))
+  await vi.advanceTimersByTimeAsync(500)
+  expect(phone.order()).toEqual(['list-1'])
+  phone.push(watch())
+  await vi.advanceTimersByTimeAsync(1)
+  release()
+  await vi.advanceTimersByTimeAsync(150)
+  expect(phone.order()).toEqual(['list-1', 'watch'])
+  for (let seq = 1; seq <= 5; seq++) {
+    await phone.publish(page(seq))
+    await vi.advanceTimersByTimeAsync(35)
+  }
+  expect(phone.order()).toEqual(['list-1', 'watch', 1, 2, 3, 4, 5])
+  await vi.advanceTimersByTimeAsync(200)
+  expect(phone.order()).toEqual(['list-1', 'watch', 1, 2, 3, 4, 5, 'list-2', 'list-3', 'list-4'])
+  expect(phone.channel.close).not.toHaveBeenCalled()
+})
+
+it('protects a slow in-flight page and bounds the extra wait under continuous streaming', async () => {
+  const phone = await fixture().connect()
+  phone.push(list('A'))
+  let unblock!: () => void
+  phone.transport.mockImplementationOnce(async message => {
+    phone.sent.push(message)
+    await new Promise<void>(resolve => { unblock = resolve })
+  })
+  const sent = phone.publish(page(1))
+  await vi.advanceTimersByTimeAsync(500)
+  expect(phone.order()).toEqual([1])
+  unblock()
+  await sent
+  for (let i = 2; i < 20; i++) {
+    await phone.publish(page(i))
+    await vi.advanceTimersByTimeAsync(35)
+  }
+  expect(phone.order()).not.toContain('A')
+  await phone.publish(page(20))
+  await vi.advanceTimersByTimeAsync(80)
+  expect(phone.order().at(-1)).toBe('A')
+})
+
+it('releases stale waiters on replacement, disconnect and failure without sending on a different connection', async () => {
+  const test = fixture()
+  const old = await test.connect()
+  old.push(list('stale'))
+  await vi.advanceTimersByTimeAsync(1)
+  const current = await test.connect()
+  current.transport.mockRejectedValueOnce(new Error('closed'))
+  current.push(list('failed'))
+  current.push(list('waiting'))
+  const other = await test.connect('other')
+  other.push(list('healthy'))
+  await vi.advanceTimersByTimeAsync(2_000)
+  expect(old.transport).not.toHaveBeenCalled()
+  expect(current.transport).toHaveBeenCalledOnce()
+  expect(current.channel.close).toHaveBeenCalledOnce()
+  expect(other.order()).toEqual(['healthy'])
+  await test.controller.close()
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it('refuses excess pending bytes or requests with one explicit RPC error, without truncating accepted replies', async () => {
+  await runScenarios([{ prefix: 'normal', accepted: 8 }, { prefix: 'huge', accepted: 5 }].map(({ prefix, accepted }) => ({
+    name: prefix, run: async () => {
+      const phone = await fixture().connect()
+      const ids = Array.from({ length: accepted }, (_, i) => prefix + i)
+      for (const id of [...ids, prefix + 'excess']) phone.push(list(id))
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(phone.sent[0]).toMatchObject({ type: 'rpc.error', payload: { requestId: prefix + 'excess', code: 'RATE_LIMITED' } })
+      expect(phone.order().slice(1)).toEqual(ids)
+      expect(phone.channel.close).not.toHaveBeenCalled()
+    },
+  })))
+})
+
+it('keeps other endpoints, small responses, other modes and unmodified Hosts on the direct path', async () => {
+  const setup = fixture()
+  const relay = await setup.connect()
+  const lan = await setup.connect('lan', 'LAN')
+  vi.stubEnv('DSH_GO_OWNER_WATCH', '0')
+  const upstream = await setup.connect('upstream')
+  relay.push(list('large'))
+  relay.push(list('tiny'))
+  relay.push(list('detail', 'session/projections'))
+  lan.push(list('lan'))
+  upstream.push(list('upstream'))
+  await vi.advanceTimersByTimeAsync(1)
+  expect(relay.order()).toEqual(['tiny', 'detail'])
+  expect(lan.order()).toEqual(['lan'])
+  expect(upstream.order()).toEqual(['upstream'])
+  relay.channel.mode = 'P2P'
+  relay.push(list('upgraded'))
+  await vi.advanceTimersByTimeAsync(1)
+  expect(relay.order()).toEqual(['tiny', 'detail', 'large', 'upgraded'])
+})

@@ -25,8 +25,10 @@ describe('private owner session watches', () => {
       events: [prompt, answer(2), answer(3)], state, reset: false, closed: false,
     })
     expect(feeds.watched(name)).toBe(true)
-    expect(feeds.drained(name)).toBe(true)
+    expect(feeds.drained(name)).toBe(false)
+    expect(feeds.drained(name, { reattach: true })).toBe(true)
     const pending = stream.next()
+    expect(feeds.drained(name)).toBe(true)
     feeds.append(name, answer(4))
     feeds.append(name, answer(5))
     expect((await pending).value).toMatchObject({ events: [answer(4)], state })
