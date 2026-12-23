@@ -18,6 +18,9 @@ The explicitly built local variant enables projectless Codex history, read-only 
 
 ## Recovery behavior
 
+- The Go build negotiates fresh links after a control disconnect. It omits optional WebRTC and Relay control-session recovery in the Host hello. Stock Go can stop retrying a failed recovery after a 4008 control close. This compatibility setting is Host-wide. Brief control interruptions may require a new handshake even while the previous data path was healthy. LAN, P2P, TURN, Relay attach, device authorization and encrypted handshakes stay enabled. The standard build retains upstream recovery.
+- The Host logs the incoming request and acceptance timing before transport establishment. Check those stages separately from authenticated peer readiness, chat subscriptions and snapshot delivery. The Host cannot initiate an Android reconnect on the phone's behalf.
+
 - The desktop build negotiates the stock per-session watch over the paired RPC. An unmarked node probe receives a response without a node ID. The phone then watches a session key directly, including when reconnecting without a fresh probe. The ordinary build keeps the original link protocol.
 - Some Go releases use the same unmarked probe for the Hive room browser. Those releases may show no rooms on this Host. Explicit Hive-only links keep their restrictions. No linked neighbour gains a private feed from a new node ID.
 - Opening a Codex transcript only observes it. Sending a message rechecks the thread, working directory and active turn before switching to a writer. Read-only rules still apply.

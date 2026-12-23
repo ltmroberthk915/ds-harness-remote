@@ -49,6 +49,48 @@ class FakeWebSocket {
 }
 
 describe('HostServerConnection', () => {
+  it('omits optional resume capabilities only on Go hosts and preserves the selected transports in hello', async () => {
+    await runScenarios([
+      { name: 'standard RTC', go: false, forceRelay: false },
+      { name: 'standard Relay only', go: false, forceRelay: true },
+      { name: 'Go RTC', go: true, forceRelay: false },
+      { name: 'Go Relay only', go: true, forceRelay: true },
+    ].map(({ name, go, forceRelay }) => ({ name, run: async () => {
+      const socket = new FakeWebSocket()
+      const transports = forceRelay ? ['transport.relay'] : ['transport.lan', 'transport.p2p', 'transport.turn', 'transport.relay']
+      const resume = go ? [] : forceRelay ? ['transport.relay.resume.v1'] : ['transport.webrtc.resume.v1', 'transport.relay.resume.v1']
+      const services = ['harness.remote.v3', 'harness.remote.transfer.v1']
+      vi.stubEnv('DSH_GO_OWNER_WATCH', go ? '1' : undefined)
+      const server = new HostServerConnection(
+        { ...config(), forceRelay },
+        { schemaVersion: 1, deviceId: 'host-1', name: 'Host', fingerprint: 'HOST', ...generateKeyPair() },
+        {} as IdentityStore,
+        { baseUrl: 'https://remote.test', discoverHostGateway: async () => undefined, authenticate: async () => ({ accessToken: 'test' }) } as unknown as HostServerApi,
+        { close: async () => {} } as unknown as ConnectionController, logger(), () => socket,
+        async () => undefined, () => services,
+      )
+      try {
+        server.start()
+        await flush()
+        socket.open()
+        const hello = JSON.parse(socket.sent[0]!)
+        expect(hello.type).toBe('hello')
+        expect(hello.payload.recoveryTickets).toBeUndefined()
+        expect(hello.payload.capabilities.sort()).toEqual([
+          ...transports, ...resume, 'transport.relay.attach', 'attention.signal.v1', ...services, 'gateway.discovery.v1',
+        ].sort())
+        socket.receive(createControlFrame('hello.ack', {
+          ...helloAck('control-1'), capabilities: [...transports, ...resume, 'transport.relay.attach'],
+        }))
+        await flush()
+        expect(server.isOnline()).toBe(true)
+      } finally {
+        vi.unstubAllEnvs()
+        await server.stop()
+      }
+    } })))
+  })
+
   it('limits only the cached reconnect upgrade and keeps the full jitter before rediscovery', async () => {
     vi.useFakeTimers()
     const random = vi.spyOn(Math, 'random').mockReturnValue(0.5)

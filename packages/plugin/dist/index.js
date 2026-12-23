@@ -76903,7 +76903,7 @@ function parseIpv6(value) {
 }
 
 // packages/plugin/src/version.ts
-var PLUGIN_VERSION = "0.6.12-go.6";
+var PLUGIN_VERSION = "0.6.12-go.7";
 
 // packages/plugin/src/server-api.ts
 var TERMINAL_CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/u;
@@ -139473,8 +139473,10 @@ var HostServerConnection = class {
     const credentials = await this.api.authenticate(this.identity);
     this.failedCredentialRevision = { captured: true, revision: credentialGeneration(credentials) };
     if (this.stopped) return;
-    const offeredCapabilities = this.rtcFactoryProvider === void 0 || this.config.forceRelay ? [RELAY_RESUME_CAPABILITY, ATTENTION_SIGNAL_CAPABILITY, "transport.relay", "transport.relay.attach", ...this.hostCapabilities()] : [WEBRTC_RESUME_CAPABILITY, RELAY_RESUME_CAPABILITY, ATTENTION_SIGNAL_CAPABILITY, "transport.lan", "transport.p2p", "transport.turn", "transport.relay", "transport.relay.attach", ...this.hostCapabilities()];
-    const recoveryTickets = [...this.tunnels.values()].flatMap((tunnel) => tunnel.lease?.recoveryTicket() ?? []).slice(0, 64);
+    const availableCapabilities = this.rtcFactoryProvider === void 0 || this.config.forceRelay ? [RELAY_RESUME_CAPABILITY, ATTENTION_SIGNAL_CAPABILITY, "transport.relay", "transport.relay.attach", ...this.hostCapabilities()] : [WEBRTC_RESUME_CAPABILITY, RELAY_RESUME_CAPABILITY, ATTENTION_SIGNAL_CAPABILITY, "transport.lan", "transport.p2p", "transport.turn", "transport.relay", "transport.relay.attach", ...this.hostCapabilities()];
+    const goFreshLinks = process.env.DSH_GO_OWNER_WATCH === "1";
+    const offeredCapabilities = goFreshLinks ? availableCapabilities.filter((c) => c !== WEBRTC_RESUME_CAPABILITY && c !== RELAY_RESUME_CAPABILITY) : availableCapabilities;
+    const recoveryTickets = goFreshLinks ? [] : [...this.tunnels.values()].flatMap((tunnel) => tunnel.lease?.recoveryTicket() ?? []).slice(0, 64);
     let socket;
     try {
       socket = this.createWebSocket(websocketUrl2(gatewayBaseUrl));
@@ -139791,6 +139793,7 @@ var HostServerConnection = class {
               serverVersion: payload.serverVersion,
               connectionSessionId: sessionId
             });
+            if (goFreshLinks) this.logger.info("Go fresh connection mode active");
             for (const tunnel of this.tunnels.values()) tunnel.lease?.tick(true);
             this.onOnline?.();
             return;
@@ -139934,6 +139937,8 @@ var HostServerConnection = class {
       return;
     }
     const sourceSocket = this.socket;
+    const startedAt = process.env.DSH_GO_OWNER_WATCH === "1" ? performance.now() : void 0;
+    if (startedAt !== void 0) this.logger.info("Go incoming connection");
     let descriptor2;
     try {
       descriptor2 = await this.api.deviceFor(payload.clientDeviceId);
@@ -140001,6 +140006,9 @@ var HostServerConnection = class {
     };
     this.tunnels.set(payload.connectionId, tunnel);
     this.sendControl("connect.accepted", { connectionId: payload.connectionId });
+    if (startedAt !== void 0) this.logger.info("Go connection accepted", {
+      durationMs: Math.round(performance.now() - startedAt)
+    });
   }
   async handleHandshake(payload) {
     const tunnel = this.tunnels.get(payload.connectionId);

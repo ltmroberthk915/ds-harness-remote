@@ -327,10 +327,17 @@ export class HostServerConnection {
     // already be on disk when authentication returns a cached credential.
     this.failedCredentialRevision = { captured: true, revision: credentialGeneration(credentials) }
     if (this.stopped) return
-    const offeredCapabilities = this.rtcFactoryProvider === undefined || this.config.forceRelay
+    const availableCapabilities = this.rtcFactoryProvider === undefined || this.config.forceRelay
       ? [RELAY_RESUME_CAPABILITY, ATTENTION_SIGNAL_CAPABILITY, 'transport.relay', 'transport.relay.attach', ...this.hostCapabilities()]
       : [WEBRTC_RESUME_CAPABILITY, RELAY_RESUME_CAPABILITY, ATTENTION_SIGNAL_CAPABILITY, 'transport.lan', 'transport.p2p', 'transport.turn', 'transport.relay', 'transport.relay.attach', ...this.hostCapabilities()]
-    const recoveryTickets = [...this.tunnels.values()].flatMap(tunnel => tunnel.lease?.recoveryTicket() ?? []).slice(0, 64)
+    // Stock Go can remain in a terminal state after a failed control
+    // recovery (4008). Negotiate fresh authenticated links on the opt-in
+    // desktop build. Keep all transport options, including Relay attach.
+    const goFreshLinks = process.env.DSH_GO_OWNER_WATCH === '1'
+    const offeredCapabilities = goFreshLinks
+      ? availableCapabilities.filter(c => c !== WEBRTC_RESUME_CAPABILITY && c !== RELAY_RESUME_CAPABILITY)
+      : availableCapabilities
+    const recoveryTickets = goFreshLinks ? [] : [...this.tunnels.values()].flatMap(tunnel => tunnel.lease?.recoveryTicket() ?? []).slice(0, 64)
     let socket: WebSocketLike
     try { socket = this.createWebSocket(websocketUrl(gatewayBaseUrl)) }
     catch (error) {
@@ -685,6 +692,7 @@ export class HostServerConnection {
               serverVersion: payload.serverVersion,
               connectionSessionId: sessionId,
             })
+            if (goFreshLinks) this.logger.info('Go fresh connection mode active')
             for (const tunnel of this.tunnels.values()) tunnel.lease?.tick(true)
             this.onOnline?.()
             return
@@ -841,6 +849,8 @@ export class HostServerConnection {
       return
     }
     const sourceSocket = this.socket
+    const startedAt = process.env.DSH_GO_OWNER_WATCH === '1' ? performance.now() : undefined
+    if (startedAt !== undefined) this.logger.info('Go incoming connection')
     let descriptor: AuthorizedPeerDevice
     try {
       descriptor = await this.api.deviceFor(payload.clientDeviceId)
@@ -922,6 +932,9 @@ export class HostServerConnection {
     }
     this.tunnels.set(payload.connectionId, tunnel)
     this.sendControl('connect.accepted', { connectionId: payload.connectionId })
+    if (startedAt !== undefined) this.logger.info('Go connection accepted', {
+      durationMs: Math.round(performance.now() - startedAt),
+    })
   }
 
   private async handleHandshake(payload: SecureHandshakePayload): Promise<void> {
