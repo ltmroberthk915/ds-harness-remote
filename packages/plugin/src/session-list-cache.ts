@@ -298,6 +298,19 @@ function filterArchivedSessionRows(
   return items.filter(item => !isRecord(item) || typeof item.sessionId !== 'string' || !excluded.has(item.sessionId))
 }
 
+// The phone gets usage details from session/control and session/projections.
+// On Relay, keep those potentially large objects out of repeated catalogue
+// responses. Do not modify the shared cache, search data, or cold sessions.
+export function goRelaySessionList(result: TypertRpcResult): TypertRpcResult {
+  return transformSessionListResult(result, rows => rows.map(row => {
+    if (!isRecord(row) || !isRecord(row.projections) || !isRecord(row.projections.values)) return row
+    const values = { ...row.projections.values }
+    for (const key of ['sessionStats', 'tokenUsage', 'contextPressure', 'contextBreakdown']) delete values[key]
+    if (!nonEmptyTitle(values.title) && nonEmptyTitle(row.title)) values.title = row.title
+    return { ...row, projections: { ...row.projections, values } }
+  }))
+}
+
 function transformSessionListResult(result: TypertRpcResult, transform: (items: unknown[]) => unknown[]): TypertRpcResult {
   if (!result || !result.ok) return result
   if (isRecord(result.value)) {

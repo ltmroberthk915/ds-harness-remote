@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { NotLive } from './not-live.js'
 import { z } from 'zod'
 import type { AgentAcpFrameData, AgentAcpStreamClosedData, CodexAppFrameData, CodexAppStreamClosedData } from '@ds-harness-remote/protocol'
 import type { AcpPeerBridge } from '../acp/peer-bridge.js'
@@ -56,6 +57,35 @@ const hiveRequest = z.discriminatedUnion('op', [
   z.object({ op: z.literal('permission'), key: hiveSessionKey, requestId: hiveKey, decision: onceDecision }).strict(),
 ])
 const hiveEnvelope = z.object({ args: z.object({ request: hiveRequest }).strict() }).strict()
+const ownerSubscription = z.object({
+  args: z.object({ request: z.object({ key: hiveSessionKey }).strict() }).strict(),
+}).strict()
+
+// Bound individual frames, not the transcript. A single larger event travels
+// alone. The sender awaits the carrier between pages and observes cancellation.
+function *ownerPages(prefix: readonly unknown[], tail: readonly unknown[], pageBytes: number) {
+  const first = record(tail[0]).seq
+  let page: unknown[] = []
+  let bytes = 0
+  for (const events of [prefix, tail]) {
+    for (const event of events) {
+      if (events === prefix && typeof first === 'number') {
+        const seq = record(event).seq
+        if (typeof seq !== 'number' || seq >= first) continue
+      }
+      const size = Buffer.byteLength(JSON.stringify(event)) + 1
+      if (page.length && bytes + size > pageBytes) {
+        yield page
+        bytes = 0
+        page = []
+      }
+      page.push(event)
+      bytes += size
+    }
+  }
+  yield page
+}
+
 const hiveSubscription = z.object({
   args: z.object({
     request: z.object({
@@ -111,11 +141,15 @@ function goCodexUpdatedAt(value: unknown): number | undefined {
 
 class ModeUnavailable extends Error {}
 class RoomLimit extends Error {}
-class NotLive extends Error {}
+export { NotLive } from './not-live.js'
 
 class Session {
   readonly key: string
   readonly instanceId: string
+  // A live writer can outgrow the transport ring. Keep the original sequence
+  // for reattachment until the session closes, never in its public view.
+  replay?: unknown[]
+  title?: string
   private answer = ''
   readonly streamId = randomUUID()
   readonly approvals = new Map<string, {
@@ -176,13 +210,16 @@ class Session {
   view() {
     const options = this.modeOptions
     return { key: this.key, sessionId: this.sessionId, backendId: this.agent.id, cwd: this.cwd, feed: this.feed,
+      ...(this.title ? { title: this.title } : {}),
       instanceId: this.instanceId, status: this.busy ? 'running' : 'idle',
       activeTurn: this.busy ? { turnToken: this.turn } : null,
       capabilities: options.length ? { modes: { current: this.mode, options }, syntheticBypass: this.syntheticBypass } : {} }
   }
 
   emit(type: string, body: JsonRecord = {}) {
-    this.feeds.append(this.feed, { type, time: Date.now(), seq: ++this.seq, turn: this.turn, ...body })
+    const event = { type, time: Date.now(), seq: ++this.seq, turn: this.turn, ...body }
+    this.replay?.push(event)
+    this.feeds.append(this.feed, event)
   }
 
   state() { this.feeds.append(this.feed, { type: 'host.state', ...this.view() }, 'state') }
@@ -459,6 +496,83 @@ export class HiveHost {
     }))
     const here = { id: this.feeds.id, name: 'Remote', agents: this.agents() }
     this.feeds.append(this.feeds.id + '/hive', { here: { ...here, sessions } }, 'here', { here: { ...here, sessions: [] } })
+  }
+
+  private get directGo() {
+    // A reconnect can restore watch({key}) without repeating the protocol
+    // probe. The permission comes from the paired RPC, never a node id.
+    return process.env.DSH_GO_OWNER_WATCH === '1' && !!this.peerDeviceId
+      && this.peerDeviceId !== 'local' && this.feeds.directRole() !== 'restricted'
+  }
+
+  // Only the local build negotiates Go's native per-session protocol, on
+  // the authenticated owner RPC. Guest frames cannot create this iterator.
+  pairedWatch(payload: unknown, signal: AbortSignal, logger?: SafeLogger,
+    mode?: () => string | undefined): AsyncIterable<unknown> {
+    if (!this.directGo) {
+      return this.watch(payload, signal)
+    }
+    const owner = ownerSubscription.safeParse(payload)
+    if (owner.success) {
+      const key = owner.data.args.request.key
+      return this.ownerWatch(key, AbortSignal.any([signal, this.lifetime.signal]), logger, mode)
+    }
+    const { hiveOnly } = hiveSubscription.parse(payload).args.request
+    if (hiveOnly) return this.watch(payload, signal)
+    logger?.info('Go chat channel negotiated')
+    // No top-level node: the stock client cancels the probe and uses
+    // watch({key}). No private feeds are ever granted to a Hive neighbour.
+    return (async function *() { yield { v: 0 } })()
+  }
+
+  private async *ownerWatch(key: string, signal: AbortSignal, logger?: SafeLogger, mode?: () => string | undefined) {
+    // Let stream.open enqueue its small ACK before a warm snapshot, including
+    // when no App Server round trip is needed for an already open writer.
+    const started = Date.now()
+    await new Promise<void>(resolve => setImmediate(resolve))
+    if (signal.aborted) return
+    const view = record(await this.dispatch({ op: 'attach', key, feed: true }))
+    const session = this.sessions.get(key)
+    if (signal.aborted) return
+    if (view.key !== key || typeof view.feed !== 'string' || session?.visitor || session?.room
+      || (!session && !this.observers.has(key))) throw new NotLive()
+    const readMs = Date.now() - started
+    logger?.info('Go chat snapshot ready', { readMs, relay: mode?.() === 'Relay' })
+    let first = true
+    let title = string(view.title)
+    for await (const change of this.feeds.ownerEvents(view.feed, signal)) {
+      if (signal.aborted || change.reset) return // Go reattaches on stream loss.
+      if (change.closed) {
+        if (!first) yield { op: 'closed', reason: 'ended' }
+        return
+      }
+      const status = record(change.state)
+      const current = { ...view, ...status }
+      const prefix = first ? session?.replay ?? this.observers.earlier(key) : []
+      const snapshot = first
+      const nextTitle = string(current.title)
+      if (!first && nextTitle && nextTitle !== title) {
+        yield { op: 'events', activeTurn: current.activeTurn, instanceId: current.instanceId,
+          events: [{ type: 'session.title', title: nextTitle }] }
+      }
+      title = nextTitle
+      let count = 0
+      let pages = 0
+      const budget = mode?.() === 'Relay' ? 12 * 1024 : 48 * 1024
+      for (const events of ownerPages(prefix, change.events, budget)) {
+        pages++
+        if (signal.aborted) return
+        count += events.length
+        if (first) {
+          first = false
+          yield { ...current, events }
+          logger?.info('Go chat first page sent', { readMs, elapsedMs: Date.now() - started, count })
+        } else {
+          yield { op: 'events', events, activeTurn: current.activeTurn, instanceId: current.instanceId }
+        }
+      }
+      if (snapshot && !signal.aborted) logger?.info('Go chat snapshot sent', { count, pages, readMs, elapsedMs: Date.now() - started })
+    }
   }
 
   watch(payload: unknown, signal: AbortSignal) {
@@ -743,6 +857,12 @@ export class HiveHost {
         session.busy = !!session.turnId
         for (const event of history.events) this.feeds.append(session.feed, event)
       }
+      if (!forRoom && this.directGo && agent.id === 'codex') {
+        session.title = history && 'title' in history ? string(history.title) : undefined
+        session.replay = history
+          ? [...('earlierEvents' in history ? array(history.earlierEvents) : []), ...history.events]
+          : []
+      }
       this.streams.set(session.streamId, session)
       session.state()
       try {
@@ -795,6 +915,16 @@ export class HiveHost {
   async call(payload: unknown, logger?: SafeLogger): Promise<
     { ok: true; result: unknown; error?: never } | { ok: false; result?: never; error: { code: string; message: string } }
   > {
+    // In the per-key protocol Go opens the writer, then starts its own
+    // private watch. Never pass any caller-supplied fields past validation.
+    if (this.directGo) {
+      const envelope = record(payload)
+      const args = record(envelope.args)
+      const request = record(args.request)
+      if (request.op === 'open' && !('feed' in request)) {
+        payload = { ...envelope, args: { ...args, request: { ...request, feed: true } } }
+      }
+    }
     const parsed = hiveEnvelope.safeParse(payload)
     if (!parsed.success) return rejectedRequest(payload, parsed.error.issues[0]!, logger)
     try {

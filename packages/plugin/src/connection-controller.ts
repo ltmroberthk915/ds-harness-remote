@@ -197,7 +197,7 @@ export class ConnectionController {
       const encodedResponse = encodeMessage(response)
       const limit = connection.channel.maxSecureMessageBytes ?? MAX_SECURE_MESSAGE_BYTES
       if (encodedResponse.byteLength <= limit) {
-        await this.deliverToChannel(connection.channel, response, encodedResponse)
+        await this.deliverToChannel(connection.channel, response, encodedResponse, message)
       } else {
         const endpoint = extractEndpoint(message)
         this.logger?.warn('host response exceeds secure channel', {
@@ -212,7 +212,7 @@ export class ConnectionController {
           { maxBytes: limit },
           true,
         )
-        await connection.channel.send(outbound)
+        await this.deliverToChannel(connection.channel, outbound, undefined, message)
       }
     } catch (error) {
       this.logger?.warn('peer message handling failed; disconnecting', {
@@ -236,11 +236,35 @@ export class ConnectionController {
     await this.sendConnection(connection, message, encoded)
   }
 
-  private async deliverToChannel(channel: AuthenticatedPeerChannel, message: RemoteMessage, encoded?: Uint8Array): Promise<void> {
-    if (encoded !== undefined && channel.sendEncoded !== undefined) {
-      await channel.sendEncoded(message, encoded)
-    } else {
-      await channel.send(message)
+  private async deliverToChannel(
+    channel: AuthenticatedPeerChannel, message: RemoteMessage, encoded?: Uint8Array, request?: RemoteMessage,
+  ): Promise<void> {
+    // This measures the Host send queue and transport, not the RPC handler or
+    // a phone ACK. Slow events must never include identifiers or body fields.
+    const trace = process.env.DSH_GO_OWNER_WATCH === '1' && this.logger
+    const endpoint = trace && request ? goTimingEndpoint(request) : undefined
+    const mode = trace ? channel.mode : undefined
+    const start = trace ? performance.now() : 0
+    let sent = false
+    try {
+      if (encoded !== undefined && channel.sendEncoded !== undefined) {
+        await channel.sendEncoded(message, encoded)
+      } else {
+        await channel.send(message)
+      }
+      sent = true
+    } finally {
+      if (trace) {
+        const durationMs = Math.round(performance.now() - start)
+        if (endpoint || durationMs >= 1000) {
+          try {
+            trace.info(sent ? 'Go transport sent' : 'Go transport send failed', {
+              mode, messageType: message.type, durationMs, bytes: (encoded ?? encodeMessage(message)).byteLength,
+              ...(endpoint ? { endpoint } : {}),
+            })
+          } catch { /* Diagnostics must not change delivery or disconnect a working channel. */ }
+        }
+      }
     }
   }
 
@@ -295,6 +319,20 @@ export class ConnectionRejectedError extends Error {
 function diagnosticReason(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error)
   return message.replace(/\s+/g, ' ').slice(0, 160) || 'Unknown peer connection failure.'
+}
+
+const GO_TIMING_ENDPOINTS = new Set([
+  'session/list', 'session/projections', 'agentBackends/watch', 'agentBackends/call',
+  'workspace/follow', 'settings/describe', '$events',
+])
+
+function goTimingEndpoint(request: RemoteMessage): string | undefined {
+  if (request.type !== 'rpc.request' || !isRecord(request.payload)) return undefined
+  const { method, params } = request.payload
+  if (method === 'harness.transport.describe' || method === 'harness.remote.stream.close') return method
+  if (method !== 'harness.remote.call' && method !== 'harness.remote.stream.open') return undefined
+  const endpoint = isRecord(params) ? params.endpoint : undefined
+  return typeof endpoint === 'string' && GO_TIMING_ENDPOINTS.has(endpoint) ? endpoint : undefined
 }
 
 function extractEndpoint(message: RemoteMessage): string | undefined {

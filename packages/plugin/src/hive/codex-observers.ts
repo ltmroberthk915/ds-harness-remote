@@ -1,4 +1,5 @@
-import { record, string } from '../virtual-harness-core.js'
+import { isDeepStrictEqual } from 'node:util'
+import { record, string, type JsonRecord } from '../virtual-harness-core.js'
 import { HiveFeeds, hiveId } from './feed.js'
 import type { goCodexHistory } from './history.js'
 
@@ -19,8 +20,11 @@ interface Observer {
   feed: string
   instanceId: string
   cwd: string
+  title?: string
   readOnly: boolean
   archived: boolean
+  earlier: readonly JsonRecord[]
+  lastSeq?: number
   signature: string[]
   active?: string
   lastState: number
@@ -35,29 +39,51 @@ interface Observer {
   pending?: Promise<void>
 }
 
+// Only the bounded tail is published to Hive. After that window advances,
+// align the previous tail by sequence number and verify every displaced
+// event in the private prefix. A correction or unread gap needs a new epoch.
+function previousTail(row: Observer, history: History) {
+  if (!row.lastRead) return
+  const earlier = history.earlierEvents ?? []
+  if (earlier.length < row.earlier.length ||
+    !row.earlier.every((event, i) => isDeepStrictEqual(event, earlier[i]))) return
+  if (earlier.length === row.earlier.length) return row.signature
+  const moved = earlier.length - row.earlier.length
+  const overlap = row.signature.length - moved
+  // Native text projections can skip tool events, so seq need not be dense.
+  const first = history.events[0]?.seq
+  if (overlap < 0 || row.lastSeq === undefined || typeof first !== 'number') return
+  if (overlap ? history.events[overlap - 1]?.seq !== row.lastSeq : first <= row.lastSeq) return
+  for (let i = 0; i < moved; i++) {
+    if (JSON.stringify(earlier[row.earlier.length + i]) !== row.signature[i]) return
+  }
+  return row.signature.slice(moved)
+}
+
 // A separate App Server can report the current desktop turn as ended on
 // every read, inserting more canonical replies immediately before the same
 // end marker. Append the new messages and move the keyed closing boundary
 // instead of resetting a scrolling reader. Any real correction still resets.
-function lateDesktopReplies(row: Observer, history: History, signature: string[]) {
-  const offset = row.signature.length - 1
+function lateDesktopReplies(row: Observer, history: History, signature: string[], previous: string[]) {
+  const offset = previous.length - 1
   const end = history.events.at(-1)
   const kind = record(end?.reason).kind
-  if (offset < 1 || signature.length <= row.signature.length || row.active || history.activeTurnId
+  if (offset < 0 || row.signature.length < 2 || signature.length <= previous.length || row.active || history.activeTurnId
     || end?.type !== 'turn.end' || (kind !== 'completed' && kind !== 'cancelled')
     || typeof end.seq !== 'number' || typeof end.turn !== 'number') return
   const inserted = history.events.slice(offset, -1)
   const oldSeq = end.seq - inserted.length
-  if (JSON.stringify({ ...end, seq: oldSeq }) !== row.signature[offset]
+  if (JSON.stringify({ ...end, seq: oldSeq }) !== previous[offset]
     || !inserted.every((event, i) => event.type === 'assistant.message' && event.canonical === true
       && event.turn === end.turn && event.seq === oldSeq + i)
-    || !row.signature.every((value, i) => i === offset || value === signature[i])) return
+    || !previous.every((value, i) => i === offset || value === signature[i])) return
   return [...inserted, end]
 }
 
 function view(row: Observer) {
   // A desktop-owned turn has no interrupt/approval target on this connection.
   return { key: row.key, backendId: 'codex', sessionId: row.id, cwd: row.cwd,
+    ...(row.title ? { title: row.title } : {}),
     instanceId: row.instanceId, feed: row.feed, status: row.active ? 'running' : 'idle',
     capabilities: {}, activeTurn: null }
 }
@@ -70,6 +96,8 @@ export class CodexObservers {
   constructor(private readonly feeds: HiveFeeds, private readonly read: Reader, private readonly revision: Revision) {}
 
   has(key: string) { return this.rows.has(key) }
+
+  earlier(key: string): readonly unknown[] { return this.rows.get(key)?.earlier ?? [] }
 
   attach(key: string) {
     const pending = this.attaching.get(key)
@@ -106,7 +134,7 @@ export class CodexObservers {
       if (!row) {
         const instanceId = 'codex/' + hiveId()
         row = { id, key, cwd, archived, readOnly: archived || !!history.historyOnly || cwd === '~',
-          feed: this.feeds.id + '/s/' + instanceId, instanceId, signature: [], lastState: 0, lastRead: 0,
+          feed: this.feeds.id + '/s/' + instanceId, instanceId, earlier: [], signature: [], lastState: 0, lastRead: 0,
           lastReader: Date.now(), quiet: 0, errors: 0, promoting: false }
         this.rows.set(key, row)
       }
@@ -132,21 +160,26 @@ export class CodexObservers {
     row.refreshPending = false
     const events = history.events
     const signature = events.map(event => JSON.stringify(event))
-    const prefix = row.lastRead > 0 && row.signature.length <= signature.length
-      && row.signature.every((value, i) => value === signature[i])
-    const late = !prefix && source === 'poll' ? lateDesktopReplies(row, history, signature) : undefined
-    const changed = !prefix || row.signature.length !== signature.length || history.activeTurnId !== row.active
+    const previous = previousTail(row, history)
+    const appended = previous && previous.every((value, i) => value === signature[i])
+      ? events.slice(previous.length)
+      : previous && source === 'poll' ? lateDesktopReplies(row, history, signature, previous) : undefined
+    const changed = !appended || appended.length > 0 || history.activeTurnId !== row.active || history.title !== row.title
     row.active = history.activeTurnId
+    row.title = history.title
     if (changed) {
       row.lastState = Date.now()
       const state = { type: 'host.state', ...view(row) }
-      if (prefix || late) {
-        for (const event of late ?? events.slice(row.signature.length)) this.feeds.appendObserverEvent(row.feed, event)
+      if (appended) {
+        for (const event of appended) this.feeds.appendObserverEvent(row.feed, event)
         this.feeds.append(row.feed, state, 'state')
       } else this.feeds.replace(row.feed, events, state)
       row.quiet = 0
     }
     row.revision = history.revision ?? row.revision
+    row.earlier = history.earlierEvents ?? []
+    const lastSeq = events.at(-1)?.seq
+    row.lastSeq = typeof lastSeq === 'number' ? lastSeq : undefined
     row.signature = signature
     row.lastRead = Date.now()
     return changed

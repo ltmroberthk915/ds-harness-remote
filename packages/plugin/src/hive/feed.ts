@@ -19,7 +19,12 @@ interface Feed {
   epoch: string
   head: number
   bytes: number
+  trimmedThrough?: number
   entries: { entry: Entry; size: number; publicEntry?: Entry }[]
+}
+interface OwnerReader {
+  name: string
+  wake?: () => void
 }
 interface Reader {
   name: string
@@ -52,6 +57,7 @@ export class HiveFeeds {
   private readonly boot = hiveId()
   private readonly feeds = new Map<string, Feed>()
   private readonly links = new Map<string, Link>()
+  private readonly owners = new Set<OwnerReader>()
   // A connection has one direct subscriber. Forwarded node names are not
   // identities, and cannot promote themselves by omitting the restriction.
   private directNode?: string | null
@@ -76,7 +82,7 @@ export class HiveFeeds {
   }
 
   append(name: string, body: unknown, key?: string, publicBody?: unknown): void {
-    const feed = this.feeds.get(name) ?? { epoch: hiveId(), head: 0, bytes: 0, entries: [] }
+    const feed: Feed = this.feeds.get(name) ?? { epoch: hiveId(), head: 0, bytes: 0, entries: [] }
     const entry: Entry = [++feed.head, body, { b: this.boot, ...(key ? { k: key, x: key } : {}) }]
     const size = Buffer.byteLength(JSON.stringify(entry))
     if (key) {
@@ -86,9 +92,12 @@ export class HiveFeeds {
     feed.bytes += size
     feed.entries.push({ entry, size, publicEntry: publicBody === undefined ? undefined : [entry[0], publicBody, entry[2]] })
     while (feed.entries.length > 1 && (feed.entries.length > 1024 || feed.bytes > 1024 * 1024)) {
-      feed.bytes -= feed.entries.shift()!.size
+      const removed = feed.entries.shift()!
+      feed.bytes -= removed.size
+      feed.trimmedThrough = removed.entry[0]
     }
     this.feeds.set(name, feed)
+    for (const owner of this.owners) if (owner.name === name) owner.wake?.()
     for (const link of this.links.values()) link.wake?.()
   }
 
@@ -109,11 +118,72 @@ export class HiveFeeds {
 
   // Only poll a chat while a direct subscriber actually consumes its feed.
   watched(name: string): boolean {
+    for (const owner of this.owners) if (owner.name === name) return true
     for (const link of this.links.values()) {
       if (link.hiveOnly || link.signal.aborted) continue
       for (const reader of link.readers.values()) if (reader.name === name) return true
     }
     return false
+  }
+
+  // Only the authenticated private watch may supply the resolved session feed.
+  // No node, public route, or frames request can register an owner reader.
+  async *ownerEvents(name: string, signal: AbortSignal): AsyncGenerator<{
+    events: unknown[]; state?: unknown; reset: boolean; closed: boolean
+  }> {
+    if (signal.aborted) return
+    if (!name.startsWith(this.id + '/s/')) throw new Error('invalid-owner-feed')
+    if (this.owners.size >= 8) throw new Error('owner-limit')
+    const reader: OwnerReader = { name }
+    this.owners.add(reader)
+    const close = () => {
+      this.owners.delete(reader)
+      signal.removeEventListener('abort', close)
+      reader.wake?.()
+    }
+    signal.addEventListener('abort', close, { once: true })
+    let epoch: string | undefined
+    let sent = 0
+    let state: unknown
+    try {
+      while (!signal.aborted) {
+        const feed = this.feeds.get(name)
+        const first = epoch === undefined
+        // A replaced keyed entry is already superseded. Only real eviction
+        // can leave a gap in an incremental reader's transcript.
+        if (!feed || (!first && (feed.epoch !== epoch || sent < (feed.trimmedThrough ?? 0)))) {
+          close()
+          yield { events: [], reset: !!feed, closed: !feed }
+          return
+        }
+        if (!first && sent === feed.head) {
+          await new Promise<void>(resolve => {
+            reader.wake = () => { reader.wake = undefined; resolve() }
+          })
+          continue
+        }
+        epoch = feed.epoch
+        const events: unknown[] = []
+        let bytes = 0
+        let closed = false
+        for (const { entry: [pos, body], size } of feed.entries) {
+          if (pos <= sent) continue
+          // Go takes one complete attachment before accepting delta frames.
+          if (!first && bytes && bytes + size > 48 * 1024) break
+          sent = pos
+          bytes += size
+          const type = body && typeof body === 'object' && 'type' in body ? body.type : undefined
+          if (type === 'host.state') state = body
+          else if (type === 'host.closed') { closed = true; break }
+          else if (typeof type !== 'string' || !type.startsWith('host.')) events.push(body)
+        }
+        if (closed) close()
+        yield { events, state, reset: false, closed }
+        if (closed) return
+      }
+    } finally {
+      close()
+    }
   }
 
   // Go waits for the head announced on the first page, even across epoch
@@ -161,6 +231,7 @@ export class HiveFeeds {
 
   remove(name: string): void {
     this.feeds.delete(name)
+    for (const owner of this.owners) if (owner.name === name) owner.wake?.()
     for (const link of this.links.values()) link.wake?.()
   }
 
@@ -197,6 +268,12 @@ export class HiveFeeds {
       }
     }
     link.wake?.()
+  }
+
+  directRole(node?: string): 'first' | 'direct' | 'other' | 'restricted' {
+    if (this.directNode === undefined) return 'first'
+    if (this.directNode === null) return 'restricted'
+    return node === this.directNode ? 'direct' : 'other'
   }
 
   watch(node: string, signal: AbortSignal, options: { hiveOnly?: boolean } = {}): AsyncIterable<unknown> {

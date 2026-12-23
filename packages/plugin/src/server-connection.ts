@@ -1570,7 +1570,12 @@ export class HostServerConnection {
       Buffer.byteLength(wireFrame, 'utf8'),
       () => this.tunnels.get(tunnel.connectionId) === tunnel && tunnel.channel !== undefined && socket.readyState === 1,
     )
-    await waitForRelayCapacity(socket)
+    // Avoid filling the underlying socket with several seconds of stale UI
+    // work. Break a stalled leg before Go's 15 s stream-open deadline. We
+    // still serialize full messages, preserve ordering and obey relay pacing.
+    await waitForRelayCapacity(socket, process.env.DSH_GO_OWNER_WATCH === '1'
+      ? { highWaterBytes: 96 * 1024, stallTimeoutMs: 5000, maxWaitMs: 9000 }
+      : undefined)
     if (this.tunnels.get(tunnel.connectionId) !== tunnel || tunnel.channel === undefined) {
       throw new Error('Relay tunnel closed')
     }

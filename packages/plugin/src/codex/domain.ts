@@ -32,7 +32,7 @@ import { setBoundedLru } from '../attention-tracker/helpers.js'
 import { codexBinaryCandidates, codexBinaryCandidatesAsync } from './binary-discovery.js'
 import { CodexFrameBuffer, MAX_BUFFERED_CODEX_FRAMES } from './frame-buffer.js'
 import { CodexHistoryReader } from './history-reader.js'
-import { goCodexThreadHistory, type GoCodexHistory } from '../hive/history.js'
+import { goCodexThreadHistory, goTextItem, type GoCodexHistory } from '../hive/history.js'
 import { codexThreadGoal, parseCodexCall, threadIdFromParams } from './method-policy.js'
 import { CodexPeerBridge, type PublishCodexFrame } from './peer-bridge.js'
 import { codexPermissionPresetFromResponse } from './permissions.js'
@@ -302,9 +302,9 @@ export class CodexRemoteDomain {
     const history = await this.useThread(threadId, async () => {
       assertCurrent()
       const watermark = prepareResume ? this.frameBuffer.currentSeq() : undefined
-      const thread = await this.historyReader.readThreadForHistory(connectionId, threadId, assertCurrent)
+      const thread = await this.historyReader.readThreadForHistory(connectionId, threadId, assertCurrent, goTextItem)
       assertCurrent()
-      const result = goCodexThreadHistory(thread, threadId, cwd, limit)
+      const result = goCodexThreadHistory(thread, threadId, cwd, limit, true)
       if (watermark !== undefined && !result.historyOnly) {
         // Only a writer preparing its own stream may retire already persisted
         // frames. An observer must not consume another connection's replay.

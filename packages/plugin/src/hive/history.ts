@@ -8,6 +8,10 @@ import { array, record, string, type JsonRecord } from '../virtual-harness-core.
 export interface GoCodexHistory {
   events: JsonRecord[]
   hasEarlier: boolean
+  // Private backfill for a directly attached reader. Not enumerable on the
+  // result, so neither JSON nor a spread into a preview exposes the prefix.
+  earlierEvents?: JsonRecord[]
+  title?: string
   cwd?: string
   turn: number
   seq: number
@@ -20,11 +24,33 @@ export interface GoCodexHistory {
 
 // Native-page fallback for peers that lack the dedicated text projection.
 // Only project visible conversation text. Never replay tools or approvals.
-export function goCodexHistory(page: unknown, threadId: string, cwd?: string): GoCodexHistory {
+export function goCodexHistory(page: unknown, threadId: string, cwd?: string, limit?: number): GoCodexHistory {
   if (!isCodexNativeHistoryPage(page, 'codex:' + threadId) ||
     (cwd && cwd !== '~' && page.header.cwd !== cwd)) throw new Error('history-mismatch')
-  return { ...projectText(page.records, page.hasMore), cwd: page.header.cwd,
-    turn: page.nextTurn, seq: page.cursor + 1, activeTurnId: page.activeTurnId }
+  const history = projectText(page.records, page.hasMore, true, limit)
+  return Object.assign(history, { cwd: page.header.cwd, turn: page.nextTurn, seq: page.cursor + 1, activeTurnId: page.activeTurnId })
+}
+
+function withEarlier(history: GoCodexHistory, earlier?: JsonRecord[], title?: string): GoCodexHistory {
+  if (title) Object.defineProperty(history, 'title', { value: title, enumerable: false })
+  if (earlier) Object.defineProperty(history, 'earlierEvents', { value: earlier, enumerable: false })
+  return history
+}
+
+// Desktop may prefix a prompt with an attachment list or IDE context.
+// Use just the request line and never synthesize titles from tool items.
+function titleLine(value: unknown): string | undefined {
+  if (typeof value !== 'string') return
+  let text = value.slice(0, 8192).trimStart()
+  if (/^#{1,3}\s*(?:Files mentioned by the user|Context from my IDE|My request)\b/i.test(text)) {
+    const marker = /^#{1,3}[ \t]*My request(?: for Codex)?[ \t]*:[ \t]*/im.exec(text)
+    if (!marker) return
+    text = text.slice(marker.index + marker[0].length).trimStart()
+  }
+  const line = text.split(/[\r\n]/, 1)[0]!.replace(/\s+/g, ' ').trim()
+  if (!line || /^<|^~~~|^[{[]|<\/?[a-z][\w:-]*\b[^>]*>/i.test(line)) return
+  if (/^(?:#{1,3}\s*)?(?:AGENTS\.md\b|Files mentioned\b|Context from\b|Distinguish instructions\b|Automation(?: ID| memory)?\s*:|(?:system|developer|tool|assistant)\s*:)/i.test(line)) return
+  return line.slice(0, 256).replace(/[\uD800-\uDBFF]$/, '').trimEnd() || undefined
 }
 
 // Only a complete automation control response is non-chat text. Prompts,
@@ -48,10 +74,37 @@ function visibleText(item: JsonRecord): string {
   }).join('')
 }
 
+// Keep item identity and position for writer replay reconciliation. Only
+// visible text is needed across pages, never a tool result or image body.
+export function goTextItem(item: JsonRecord): JsonRecord {
+  const { type, id, createdAt } = item
+  if (type !== 'agentMessage' && type !== 'userMessage') return { id }
+  const text = visibleText(item)
+  return { type, id, createdAt, text, phase: item.phase, delivery: item.delivery == null ? null : true }
+}
+
+// A single huge response cannot fit the normal feed. On the direct Go
+// reader split only these outliers into valid, independently replayable
+// messages. Split at code point boundaries and count escaped JSON bytes.
+function messageParts(text: string, splitLarge: boolean): string[] {
+  if (!splitLarge || text.length < 120 * 1024 || Buffer.byteLength(JSON.stringify(text)) < 767 * 1024) return [text]
+  const parts: string[] = []
+  const budget = 40 * 1024
+  let start = 0
+  while (start < text.length) {
+    let end = Math.min(text.length, start + budget)
+    while (Buffer.byteLength(JSON.stringify(text.slice(start, end))) > budget + 2) end = start + Math.floor((end - start) / 2)
+    if (end < text.length && /[\uD800-\uDBFF]/.test(text[end - 1]!) && /[\uDC00-\uDFFF]/.test(text[end]!)) end--
+    parts.push(text.slice(start, end))
+    start = end
+  }
+  return parts
+}
+
 // Text first, then bound the reply. Tool payloads, reasoning and attachments
 // must never crowd visible history out of the budget or appear in the feed.
 export function goCodexThreadHistory(
-  thread: JsonRecord, threadId: string, cwd?: string, limit?: number,
+  thread: JsonRecord, threadId: string, cwd?: string, limit?: number, splitLarge = false,
 ): GoCodexHistory {
   const path = string(thread.cwd)
   if (thread.id !== threadId || !Array.isArray(thread.turns) || (cwd && cwd !== '~' && path !== cwd)) {
@@ -62,6 +115,7 @@ export function goCodexThreadHistory(
   let turn = 0
   let activeTurnId: string | undefined
   const promptTurns = new Map<number, string>()
+  let title = limit === undefined ? titleLine(thread.name) ?? titleLine(thread.preview) : undefined
   for (const rawTurn of thread.turns) {
     const current = record(rawTurn)
     turn++
@@ -81,10 +135,14 @@ export function goCodexThreadHistory(
       if (!user && item.type !== 'agentMessage') continue
       const text = visibleText(item)
       if (!text || (!user && item.phase === 'final_answer' && item.delivery == null && silentHeartbeat.test(text))) continue
+      if (limit === undefined && user && !title) title = titleLine(text)
       const id = string(item.id) || 'history-' + (string(current.id) || turn) + '-' + index
-      const base = { seq: events.length + 1, time: normalizeTime(item.createdAt) || time, turn }
-      if (prompt && turnId) promptTurns.set(base.seq, turnId)
-      events.push(messageEvent(base, user, id, text))
+      if (prompt && turnId) promptTurns.set(events.length + 1, turnId)
+      const itemTime = normalizeTime(item.createdAt) || time
+      for (const [part, body] of messageParts(text, splitLarge).entries()) {
+        const base = { seq: events.length + 1, time: itemTime, turn }
+        events.push(messageEvent(base, user, part ? id + '-part-' + part : id, body))
+      }
     }
     if (running) continue
     const kind = current.status === 'failed' || current.error != null ? 'failed'
@@ -94,10 +152,10 @@ export function goCodexThreadHistory(
   }
   const bounded = boundedText(events, limit)
   const floor = events.length - bounded.events.length
-  if (floor) for (const seq of promptTurns.keys()) if (seq <= floor) promptTurns.delete(seq)
-  return { ...bounded, promptTurns, cwd: historyOnly ? '~' : path, seq: events.length, turn, activeTurnId,
+  if (limit !== undefined && floor) for (const seq of promptTurns.keys()) if (seq <= floor) promptTurns.delete(seq)
+  return withEarlier({ ...bounded, promptTurns, cwd: historyOnly ? '~' : path, seq: events.length, turn, activeTurnId,
     ...(typeof thread.updatedAt === 'number' && Number.isFinite(thread.updatedAt) ? { revision: thread.updatedAt } : {}),
-    ...(historyOnly ? { historyOnly: true } : {}) }
+    ...(historyOnly ? { historyOnly: true } : {}) }, limit === undefined ? events.slice(0, floor) : undefined, title)
 }
 
 // Go clears a pending send only after observing its original ID. Restore it
@@ -106,17 +164,20 @@ export function restorePromptIds(history: GoCodexHistory, ids: ReadonlyMap<strin
   const turns = history.promptTurns
   if (!turns?.size || !ids.size) return history
   let changed = false
-  const events = history.events.map(event => {
+  const restore = (event: JsonRecord) => {
     if (event.type !== 'user.message' || typeof event.seq !== 'number') return event
     const turnId = turns.get(event.seq)
     const id = turnId && ids.get(turnId)
     if (!id || (id === event.id && id === event.anchor)) return event
     changed = true
     return { ...event, id, anchor: id }
-  })
+  }
+  const events = history.events.map(restore)
+  const earlier = history.earlierEvents?.map(restore)
   if (!changed) return history
   const bounded = boundedText(events)
-  return { ...history, events: bounded.events, hasEarlier: history.hasEarlier || bounded.hasEarlier }
+  if (earlier && bounded.hasEarlier) earlier.push(...events.slice(0, events.length - bounded.events.length))
+  return withEarlier({ ...history, events: bounded.events, hasEarlier: history.hasEarlier || bounded.hasEarlier }, earlier, history.title)
 }
 
 export function goAcpHistory(value: unknown, cwd: string) {
@@ -132,7 +193,7 @@ export function goAcpHistory(value: unknown, cwd: string) {
   return { ...projectText(entries, page.hasMore), cwd, running: page.running, activeTurnId: undefined }
 }
 
-function projectText(records: readonly { event: NativeEvent }[], hasMore: boolean) {
+function projectText(records: readonly { event: NativeEvent }[], hasMore: boolean, codex = false, limit?: number) {
   const events: JsonRecord[] = []
   let seq = 0
   let turn = 0
@@ -157,8 +218,9 @@ function projectText(records: readonly { event: NativeEvent }[], hasMore: boolea
       events.push(messageEvent(base, user, id, text))
     }
   }
-  const bounded = boundedText(events)
-  return { ...bounded, hasEarlier: hasMore || bounded.hasEarlier, turn, seq }
+  const bounded = boundedText(events, limit)
+  return withEarlier({ ...bounded, hasEarlier: hasMore || bounded.hasEarlier, turn, seq },
+    codex && limit === undefined ? events.slice(0, events.length - bounded.events.length) : undefined)
 }
 
 function messageEvent(base: JsonRecord, user: boolean, id: string, text: string): JsonRecord {
@@ -181,6 +243,6 @@ function boundedText(events: JsonRecord[], limit?: number) {
     if (message) messages++
     start--
   }
-  if (start > 0 && !messages) throw new Error('history-too-large')
+  if (start > 0 && !messages && events.length - start < 1000) throw new Error('history-too-large')
   return { events: events.slice(start), hasEarlier: start > 0 }
 }
