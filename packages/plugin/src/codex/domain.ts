@@ -293,6 +293,15 @@ export class CodexRemoteDomain {
     return threadId === undefined ? action() : this.threadLifecycle.use(threadId, action)
   }
 
+  async hiveRevision(connectionId: string, peer: CodexPeerBridge, threadId: string) {
+    if (this.peers.get(connectionId) !== peer) throw new RpcError('CODEX_CONNECTION_CLOSED', 'The Codex connection is closed.')
+    parseCodexCall('dsh/sessionHistory', { threadId })
+    const check = this.captureCallScope(connectionId)
+    const revision = await this.historyReader.revision(threadId)
+    check()
+    return revision
+  }
+
   // Private to the authenticated Go reader. This is not a client RPC.
   async probeHiveDesktop(connectionId: string, peer: CodexPeerBridge, threadId: string, cwd: string, cursor: DesktopActivity) {
     if (process.env.DSH_GO_OWNER_WATCH !== '1' || this.peers.get(connectionId) !== peer) return
@@ -317,6 +326,9 @@ export class CodexRemoteDomain {
       const watermark = prepareResume ? this.frameBuffer.currentSeq() : undefined
       const thread = await this.historyReader.readThreadForHistory(connectionId, threadId, assertCurrent, goTextItem)
       assertCurrent()
+      if (thread.archived === true && (prepareResume || process.env.DSH_REMOTE_CODEX_ARCHIVED_PREVIEWS !== '1')) {
+        throw new RpcError('CODEX_THREAD_NOT_ALLOWED', 'Archived threads are available for preview only.')
+      }
       const candidate = process.env.DSH_GO_OWNER_WATCH === '1' && limit === undefined &&
         (!cwd || thread.cwd === cwd) ? desktopCandidate(thread) : undefined
       const activity = candidate ? await desktopActivity(

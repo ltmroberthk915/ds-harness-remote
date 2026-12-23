@@ -359,7 +359,7 @@ export class HiveFeeds {
           frames.push(['data', ch, entries, { head: feed.head, ...(reset ? { epoch: feed.epoch, floor } : {}) }])
           reader.first = false
           reader.waiting = entries.length > 0
-          if (reader.waiting && !link.hiveOnly && reader.name.startsWith(this.id + '/s/codex/')) {
+          if (process.env.DSH_GO_OWNER_WATCH === '1' && reader.waiting && !link.hiveOnly && reader.name.startsWith(this.id + '/s/codex/')) {
             reader.deadline ??= now + 45_000
           }
           reader.sent = entries.at(-1)?.[0] ?? feed.head

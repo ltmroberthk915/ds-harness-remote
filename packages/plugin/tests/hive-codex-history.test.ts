@@ -59,6 +59,20 @@ async function withPeer(
 }
 
 describe('Go Codex text history', () => {
+  it('reads an authorized revision without dispatching a resume or touching replay', async () => {
+    await withPeer(async () => ({ data: [] }), async (peer, methods, domain) => {
+      const frame = { method: 'turn/started', params: { turnId: 'current' } }
+      domain.rebufferOpeningFrames('chat', [frame], false)
+      await expect(peer.hiveRevision('chat')).resolves.toMatchObject({
+        thread: { id: 'chat', cwd, updatedAt: project.updatedAt },
+      })
+      await expect(peer.hiveRevision('unknown')).rejects.toMatchObject({ code: 'CODEX_THREAD_NOT_ALLOWED' })
+      expect(domain.frames.get('chat')?.frames).toMatchObject([frame])
+      expect(methods).not.toContain('thread/resume')
+      expect(methods).not.toContain('thread/turns/list')
+    })
+  })
+
   it('keeps the first prompt across pages and hundreds of private items in a running turn', async () => {
     const firstPage = Array.from({ length: 25 }, (_, i) => ({
       id: 't' + i, status: 'completed', items: [prompt('ask ' + i), reply('answer ' + i)],
@@ -164,9 +178,14 @@ describe('Go Codex text history', () => {
     ]
     const result = goCodexThreadHistory({ ...project, turns: [{ id: 't', items }] }, 'chat')
     expect(result.events.filter(e => e.anchor).map(e => e.anchor)).toEqual([
-      'history-t-0', 'history-t-2', 'history-t-3', 'history-t-4', 'history-t-5', 'history-t-6', 'history-t-7', 'history-t-8',
+      'history-t-0', 'history-t-2', 'history-t-3', 'history-t-4', 'history-t-5', 'history-t-8',
     ])
     expect(result.events[1]?.text).toBe(control)
+  })
+
+  it('keeps a native archive read-only even when the supplied key has no archive marker', () => {
+    const result = goCodexThreadHistory({ ...project, archived: true, turns: [{ id: 't', items: [reply('old')] }] }, 'chat')
+    expect(result).toMatchObject({ historyOnly: true, cwd: '~' })
   })
 
   it('bounds visible events and UTF-8 bytes without renumbering the tail', () => {

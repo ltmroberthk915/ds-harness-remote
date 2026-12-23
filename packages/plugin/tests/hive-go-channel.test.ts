@@ -98,6 +98,27 @@ describe('stock Go per-session transport', () => {
     expect(() => watch({ key: 'codex/chat' })).toThrow()
   })
 
+  it('keeps the ordinary paired RPC unchanged until the host opts in', async () => {
+    const { host, peer, watch } = paired(3)
+    vi.stubEnv('DSH_GO_OWNER_WATCH', undefined)
+    expect(await host.call(wrap({ op: 'attach', key: 'codex/chat', feed: true })))
+      .toMatchObject({ ok: false, error: { code: 'not-live' } })
+    expect(() => watch({ key: 'codex/chat' })).toThrow()
+    expect(peer.readHiveHistory).not.toHaveBeenCalled()
+    expect(peer.openStream).not.toHaveBeenCalled()
+  })
+
+  it('ends a private replay before the next page when the connection becomes Hive-only', async () => {
+    const { watch, peer } = paired(21500)
+    const reader = watch({ key: 'codex/chat' })
+    expect((await reader.next()).value).toHaveProperty('key', 'codex/chat')
+    const restricted = watch({ node: 'room', hiveOnly: true })
+    expect((await restricted.next()).value).toHaveProperty('node')
+    expect((await reader.next()).done).toBe(true)
+    expect(() => watch({ key: 'codex/chat' })).toThrow()
+    expect(peer.readHiveHistory).toHaveBeenCalledTimes(1)
+  })
+
   it('does not allow mixed or explicitly Hive-only requests', async () => {
     const { watch, peer } = paired(3)
     const link = watch({ node: 'public', hiveOnly: true })

@@ -19,6 +19,7 @@ afterEach(() => {
 })
 
 function fixture(ledger = new CodexSubmissions(), device = 'phone') {
+  vi.stubEnv('DSH_GO_OWNER_WATCH', '1')
   const mock = {
     readHiveHistory: vi.fn(async () => history('first')),
     call: vi.fn(async (input: unknown): Promise<unknown> => {

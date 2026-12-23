@@ -82,6 +82,13 @@ export class CodexPeerBridge {
     return this.callDomain(input, true)
   }
 
+  async hiveRevision(threadId: string) {
+    this.requireOpen()
+    const revision = await this.domain.hiveRevision(this.context.connectionId, this, threadId)
+    this.requireOpen()
+    return revision
+  }
+
   async probeHiveDesktop(threadId: string, cwd: string, cursor: import('./desktop-activity.js').DesktopActivity) {
     this.requireOpen()
     const activity = await this.domain.probeHiveDesktop(this.context.connectionId, this, threadId, cwd, cursor)

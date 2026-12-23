@@ -1,3 +1,4 @@
+import { relayPluginInventory } from './relay-plugin-inventory.js'
 import type { HiveHost } from './hive/host.js'
 import { NotLive } from './hive/not-live.js'
 import { ordinaryUserFile, userFileReadRoot } from './workspace-file-policy.js'
@@ -695,7 +696,8 @@ export class HarnessRemoteBridge {
       }
       const result = params.endpoint === 'directoryPicker/list' && needsDirectoryFallback(nativeResult)
         ? await this.directoryList(params.payload, signal)
-        : filterRemotePluginInventory(params.endpoint, nativeResult)
+        : relayPluginInventory(params.endpoint, filterRemotePluginInventory(params.endpoint, nativeResult),
+          process.env.DSH_GO_OWNER_WATCH === '1' && this.workspaceReadTransport?.mode?.() === 'Relay')
       const durationMs = Math.round(performance.now() - startedAt)
       this.logger?.debug('harness remote call ok', {
         endpoint: params.endpoint,

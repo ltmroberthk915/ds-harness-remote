@@ -112,7 +112,8 @@ export function goCodexThreadHistory(
   if (thread.id !== threadId || !Array.isArray(thread.turns) || (cwd && cwd !== '~' && path !== cwd)) {
     throw new Error('history-mismatch')
   }
-  const historyOnly = path !== undefined && normalizeCodexPathForCompare(path) === normalizeCodexPathForCompare(codexHistoryHome())
+  const historyOnly = thread.archived === true || thread.historyOnly === true || !path ||
+    normalizeCodexPathForCompare(path) === normalizeCodexPathForCompare(codexHistoryHome())
   const events: JsonRecord[] = []
   let turn = 0
   let activeTurnId: string | undefined
@@ -136,7 +137,7 @@ export function goCodexThreadHistory(
       if (user) sawPrompt = true
       if (!user && item.type !== 'agentMessage') continue
       const text = visibleText(item)
-      if (!text || (!user && item.phase === 'final_answer' && item.delivery == null && silentHeartbeat.test(text))) continue
+      if (!text || (!user && silentHeartbeat.test(text))) continue
       if (limit === undefined && user && !title) title = titleLine(text)
       const id = string(item.id) || 'history-' + (string(current.id) || turn) + '-' + index
       if (prompt && turnId) promptTurns.set(events.length + 1, turnId)

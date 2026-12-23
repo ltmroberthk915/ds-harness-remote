@@ -36,6 +36,7 @@ class RelayCatalogues {
   private chatUntil = 0
   private awaitingSnapshot = false
   private chatStream?: string
+  private probe = false
   private chatTransfer?: { id: string; chunks: number }
   private pages = 0
 
@@ -65,25 +66,46 @@ class RelayCatalogues {
     this.next()
   }
 
-  openingChat(streamId: string): void {
+  private openingChat(streamId: string, probe: boolean): void {
     // After a fresh link Go probes a node first. The actual key watch may
     // arrive seconds later, followed by a slow desktop read. Do not start a
     // multi-megabyte, non-preemptible directory send between those steps.
     this.awaitingSnapshot = true
     this.chatStream = streamId
+    this.probe = probe
     this.chatTransfer = undefined
     this.chatUntil = performance.now() + 5_000
     this.schedule()
   }
 
-  // DSH starts its pump before stream.open returns. Reserve time before
-  // dispatch, independently of the Codex watch and its transfer cursor.
+  private releaseChat(streamId: string): void {
+    if (this.chatStream !== streamId) return
+    this.awaitingSnapshot = false
+    this.chatStream = undefined
+    this.chatTransfer = undefined
+    this.chatUntil = 0
+    this.schedule()
+  }
+
+  // Both pumps can start before stream.open returns. Reserve before dispatch
+  // so a directory cannot enter the send queue during an asynchronous open.
   beginSessionRead(message: RemoteMessage): ((ok: boolean) => void) | undefined {
     if (this.channel.mode !== 'Relay' || message.type !== 'rpc.request' || !isRecord(message.payload)) return
     const { method, params } = message.payload
     if (!isRecord(params)) return
     const now = performance.now()
     this.expireReads(now)
+    if (method === 'harness.remote.stream.open' && params.endpoint === 'agentBackends/watch') {
+      const { streamId, payload } = params
+      if (typeof streamId !== 'string' || !streamId || streamId.length > 128 || streamId === this.chatStream
+        || !isRecord(payload) || !isRecord(payload.args) || !isRecord(payload.args.request)) return
+      const { hiveOnly, key, node } = payload.args.request
+      if (hiveOnly === true || (typeof key !== 'string' && typeof node !== 'string')) return
+      // A separate discovery may overlap the restored private subscription.
+      if (typeof key !== 'string' && !this.probe && this.awaitingSnapshot && this.chatUntil > now) return
+      this.openingChat(streamId, typeof key !== 'string')
+      return ok => { if (!ok) this.releaseChat(streamId) }
+    }
     if (method === 'harness.remote.transfer.read' || method === 'harness.remote.transfer.close') {
       for (const read of this.sessionReads) {
         if (!read.transfer || read.transfer.id !== params.transferId) continue
@@ -98,6 +120,9 @@ class RelayCatalogues {
     const close = method === 'harness.remote.stream.close'
     if (follow || close) {
       if (typeof params.streamId !== 'string' || !params.streamId || params.streamId.length > 128) return
+      const streamId = params.streamId
+      // Go cancels the node probe before it opens the actual conversation.
+      if (close && !this.probe && streamId === this.chatStream) return ok => { if (ok) this.releaseChat(streamId) }
       for (const read of this.sessionReads) {
         if (read.streamId === params.streamId) return close ? ok => { if (ok) this.finishRead(read) } : undefined
       }
@@ -125,6 +150,8 @@ class RelayCatalogues {
   beginFrame(message: RemoteMessage): (() => void) | undefined {
     if (message.type !== 'event' || !isRecord(message.payload) || !isRecord(message.payload.data)) return
     const { streamId, value, transfer } = message.payload.data
+    if (message.payload.event === 'harness.remote.stream.closed' && typeof streamId === 'string'
+      && streamId === this.chatStream && !this.probe) return () => this.releaseChat(streamId)
     if (typeof streamId === 'string' && this.sessionReads.size) {
       this.expireReads(performance.now())
       for (const read of this.sessionReads) {
@@ -407,12 +434,11 @@ export class ConnectionController {
       const limit = connection.channel.maxSecureMessageBytes ?? MAX_SECURE_MESSAGE_BYTES
       if (encodedResponse.byteLength <= limit) {
         const queue = connection.catalogues
-        const action = queue?.active && response.type === 'rpc.response' ? relayAction(message, encodedResponse.byteLength) : undefined
-        if (queue && action && action !== 'catalogue') queue.openingChat(action.streamId)
-        if (queue && action === 'catalogue') {
+        const catalogue = queue?.active && response.type === 'rpc.response' && isLargeCatalogue(message, encodedResponse.byteLength)
+        if (catalogue) {
           const ready = queue.wait(encodedResponse.byteLength)
           if (!ready) {
-            const refused = createRpcError(message.id, 'RATE_LIMITED', 'Too many pending session catalogues.', undefined, true)
+            const refused = createRpcError(message.id, 'RATE_LIMITED', 'Too many pending catalogues.', undefined, true)
             await this.deliverToChannel(connection.channel, refused, undefined, message)
             return
           }
@@ -426,7 +452,7 @@ export class ConnectionController {
         } finally {
           finish?.()
         }
-        if (action === 'catalogue') queue?.sent()
+        if (catalogue) queue.sent()
       } else {
         const endpoint = extractEndpoint(message)
         this.logger?.warn('host response exceeds secure channel', {
@@ -558,7 +584,7 @@ function diagnosticReason(error: unknown): string {
 
 const GO_TIMING_ENDPOINTS = new Set([
   'session/list', 'session/projections', 'agentBackends/watch', 'agentBackends/call',
-  'workspace/follow', 'settings/describe', '$events',
+  'workspace/follow', 'session/control', 'pluginManager/listPlugins', 'pluginManager/listBundles', 'settings/describe', '$events',
 ])
 
 function goTimingEndpoint(request: RemoteMessage): string | undefined {
@@ -586,18 +612,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function relayAction(request: RemoteMessage, bytes: number): 'catalogue' | { streamId: string } | undefined {
-  if (request.type !== 'rpc.request' || !isRecord(request.payload)) return
+function isLargeCatalogue(request: RemoteMessage, bytes: number): boolean {
+  if (bytes <= 128 * 1024 || request.type !== 'rpc.request' || !isRecord(request.payload)) return false
   const { method, params } = request.payload
-  if (!isRecord(params)) return
-  if (method === 'harness.remote.call' && params.endpoint === 'session/list' && bytes > 128 * 1024) return 'catalogue'
-  if (method === 'harness.remote.stream.open' && params.endpoint === 'agentBackends/watch'
-    && typeof params.streamId === 'string'
-    && isRecord(params.payload) && isRecord(params.payload.args) && isRecord(params.payload.args.request)
-    && params.payload.args.request.hiveOnly !== true
-    && (typeof params.payload.args.request.key === 'string' || typeof params.payload.args.request.node === 'string')) {
-    return { streamId: params.streamId }
-  }
+  return method === 'harness.remote.call' && isRecord(params)
+    && (params.endpoint === 'session/list' || params.endpoint === 'pluginManager/listBundles'
+      || params.endpoint === 'pluginManager/listPlugins')
 }
 
 const ALLOWED_CONTROL_LOG_CODES = new Set<string>([

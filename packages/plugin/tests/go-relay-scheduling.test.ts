@@ -36,7 +36,7 @@ function fixture(custom?: (message: RemoteMessage) => Promise<RemoteMessage> | u
           const reply = custom?.(message)
           if (reply) return reply
           const size = message.id.startsWith('huge') ? 3 * 1024 * 1024
-            : message.id === 'watch' || message.id === 'tiny' ? 1 : 160 * 1024
+            : message.id === 'watch' || message.id.startsWith('tiny') ? 1 : 160 * 1024
           return createRpcResponse(message.id, { value: { items: [{ sessionId: message.id, title: 'x'.repeat(size) }] } })
         },
       } as unknown as RpcRouter
@@ -75,6 +75,76 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllEnvs()
+})
+
+it('holds both plugin directories and the session list while a key watch is opening', async () => {
+  let acknowledge!: () => void
+  const phone = await fixture(message => message.id === 'watch'
+    ? new Promise(resolve => { acknowledge = () => resolve(createRpcResponse(message.id, { opened: true, streamId: 'chat' })) })
+    : undefined).connect()
+  phone.push(watch())
+  await vi.advanceTimersByTimeAsync(466)
+  phone.push(list('huge-bundles', 'pluginManager/listBundles'))
+  phone.push(list('plugins', 'pluginManager/listPlugins'))
+  phone.push(list('sessions'))
+  await vi.advanceTimersByTimeAsync(229)
+  expect(phone.sent).toHaveLength(0)
+  // The stream pump can publish before the open reply. A late open ACK
+  // must not start another five-second wait after that first snapshot.
+  await phone.publish(page(1))
+  acknowledge()
+  await vi.advanceTimersByTimeAsync(200)
+  expect(phone.order()).toEqual([1, 'watch', 'huge-bundles', 'plugins', 'sessions'])
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it('keeps the restored session in front when a separate node probe arrives late', async () => {
+  const phone = await fixture().connect()
+  phone.push(watch())
+  await vi.advanceTimersByTimeAsync(50)
+  phone.push(list('plugins', 'pluginManager/listBundles'))
+  phone.push(createRpcRequest('harness.remote.stream.open', {
+    endpoint: 'agentBackends/watch', streamId: 'discovery', payload: { args: { request: { node: 'phone' } } },
+  }, 'probe'))
+  await vi.advanceTimersByTimeAsync(500)
+  expect(phone.order()).toEqual(['watch', 'probe'])
+  await phone.publish(page(1))
+  await vi.advanceTimersByTimeAsync(300)
+  expect(phone.order()).toEqual(['watch', 'probe', 1, 'plugins'])
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it('releases large plugin replies on failed or cancelled chats but retains the node-to-key handoff', async () => {
+  await runScenarios(['rejected', 'cancelled', 'closed', 'probe'].map(name => ({
+    name, run: async () => {
+      const phone = await fixture(message => name === 'rejected' && message.id === 'watch'
+        ? Promise.resolve(createRpcError(message.id, 'INVALID_MESSAGE', 'invalid')) : undefined).connect()
+      const probe = name === 'probe'
+      phone.push(probe ? createRpcRequest('harness.remote.stream.open', {
+        endpoint: 'agentBackends/watch', streamId: 'probe', payload: { args: { request: { node: 'phone' } } },
+      }, 'probe') : watch())
+      phone.push(list('plugins', 'pluginManager/listPlugins'))
+      await vi.advanceTimersByTimeAsync(100)
+      if (name !== 'rejected') expect(phone.sent).toHaveLength(1)
+      if (name === 'cancelled') phone.push(createRpcRequest('harness.remote.stream.close', { streamId: 'chat' }, 'close'))
+      if (name === 'closed' || probe) {
+        await phone.publish(createEvent('harness.remote.stream.closed', {
+          streamId: probe ? 'probe' : 'chat', reason: probe ? 'completed' : 'failed',
+        }))
+      }
+      if (probe) {
+        phone.push(createRpcRequest('harness.remote.stream.close', { streamId: 'probe' }, 'close'))
+        await vi.advanceTimersByTimeAsync(1_000)
+        expect(phone.sent.at(-1)).toMatchObject({ payload: { requestId: 'close' } })
+        phone.push(watch())
+        await vi.advanceTimersByTimeAsync(100)
+        await phone.publish(page(1))
+      }
+      await vi.advanceTimersByTimeAsync(100)
+      expect(phone.sent.at(-1)).toMatchObject({ payload: { requestId: 'plugins' } })
+      expect(vi.getTimerCount()).toBe(0)
+    },
+  })))
 })
 
 it('protects native follow, delayed scrollback and Codex independently before four complete directory replies', async () => {
@@ -314,15 +384,17 @@ it('keeps other endpoints, small responses, other modes and unmodified Hosts on 
   const upstream = await setup.connect('upstream')
   relay.push(list('large'))
   relay.push(list('tiny'))
+  relay.push(list('tiny-bundles', 'pluginManager/listBundles'))
   relay.push(list('detail', 'session/projections'))
   lan.push(list('lan'))
+  lan.push(list('plugins', 'pluginManager/listPlugins'))
   upstream.push(list('upstream'))
   await vi.advanceTimersByTimeAsync(1)
-  expect(relay.order()).toEqual(['tiny', 'detail'])
-  expect(lan.order()).toEqual(['lan'])
+  expect(relay.order()).toEqual(['tiny', 'tiny-bundles', 'detail'])
+  expect(lan.order()).toEqual(['lan', 'plugins'])
   expect(upstream.order()).toEqual(['upstream'])
   relay.channel.mode = 'P2P'
   relay.push(list('upgraded'))
   await vi.advanceTimersByTimeAsync(1)
-  expect(relay.order()).toEqual(['tiny', 'detail', 'large', 'upgraded'])
+  expect(relay.order()).toEqual(['tiny', 'tiny-bundles', 'detail', 'large', 'upgraded'])
 })

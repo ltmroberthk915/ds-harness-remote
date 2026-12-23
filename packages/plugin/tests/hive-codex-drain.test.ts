@@ -14,9 +14,11 @@ const dispose: (() => void)[] = []
 afterEach(() => {
   for (const close of dispose.splice(0)) close()
   vi.useRealTimers()
+  vi.unstubAllEnvs()
 })
 
 async function fixture(...text: string[]) {
+  vi.stubEnv('DSH_GO_OWNER_WATCH', '1')
   vi.useFakeTimers()
   const feeds = new HiveFeeds()
   const read = vi.fn(async () => history(...text))

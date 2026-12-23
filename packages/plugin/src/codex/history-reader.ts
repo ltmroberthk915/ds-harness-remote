@@ -40,6 +40,11 @@ export class CodexHistoryReader {
     private readonly logger: SafeLogger,
   ) {}
 
+  async revision(threadId: string) {
+    const { thread } = await this.readKnownThread(threadId)
+    return { thread: { id: thread.id, cwd: thread.cwd, updatedAt: thread.updatedAt, archived: thread.archived } }
+  }
+
   async probeDesktop(threadId: string, cwd: string, cursor: DesktopActivity, check: () => void) {
     const { thread } = await this.readKnownThread(threadId)
     check()
@@ -76,6 +81,9 @@ export class CodexHistoryReader {
       const legacyThread = extractThread(legacyResult)
       if (legacyThread === undefined || legacyThread.id !== threadId || !Array.isArray(legacyThread.turns)) {
         throw new RpcError('CODEX_INVALID_RESPONSE', 'Codex App Server returned an invalid Thread history.')
+      }
+      if (scan && (metadata.cwd !== legacyThread.cwd || (metadata.archived === true) !== (legacyThread.archived === true))) {
+        throw new RpcError('CODEX_THREAD_NOT_ALLOWED', 'Thread scope changed while reading history.')
       }
       if (legacyThread.turns.some(turn => !isRecord(turn) || typeof turn.id !== 'string'
         || !Array.isArray(turn.items) || turn.items.some(item => !isRecord(item)))) {

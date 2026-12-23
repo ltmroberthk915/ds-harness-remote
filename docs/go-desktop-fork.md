@@ -41,3 +41,7 @@ The explicitly built local variant enables projectless Codex history, read-only 
 Check cached and uncached long histories. Lock the phone while a turn runs, then reopen the same chat after both short and multi-minute pauses. Switch between Wi-Fi and mobile data mid-reply. Verify that the transcript is continuous, the input unlocks after reconnect, and a single test prompt produces one turn. An Android process that never opens a new connection must be handled by the client.
 
 Pull upstream fixes into a review branch and rebuild. Keep local packaging and visibility defaults separate from upstream patches.
+
+## Mobile recovery during inventory refresh
+
+On Relay the private build reserves the chat's first reply before dispatching the watch. A concurrent discovery probe cannot replace that pending transfer. Large plugin inventories share the directory queue. If inline plugin icons alone reach 128 KiB, Go shows fallback icons on that inventory. Direct links, individual plugin details, command results and chat history retain their original payloads. Queueing on the Host cannot override the phone's local RPC deadline.

@@ -76903,7 +76903,7 @@ function parseIpv6(value) {
 }
 
 // packages/plugin/src/version.ts
-var PLUGIN_VERSION = "0.6.12-go.10";
+var PLUGIN_VERSION = "0.6.12-go.11";
 
 // packages/plugin/src/server-api.ts
 var TERMINAL_CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/u;
@@ -117868,6 +117868,10 @@ var CodexHistoryReader = class {
     this.callUpstream = callUpstream;
     this.logger = logger2;
   }
+  async revision(threadId) {
+    const { thread } = await this.readKnownThread(threadId);
+    return { thread: { id: thread.id, cwd: thread.cwd, updatedAt: thread.updatedAt, archived: thread.archived } };
+  }
   async probeDesktop(threadId, cwd2, cursor3, check2) {
     const { thread } = await this.readKnownThread(threadId);
     check2();
@@ -117897,6 +117901,9 @@ var CodexHistoryReader = class {
       const legacyThread = extractThread(legacyResult);
       if (legacyThread === void 0 || legacyThread.id !== threadId || !Array.isArray(legacyThread.turns)) {
         throw new RpcError("CODEX_INVALID_RESPONSE", "Codex App Server returned an invalid Thread history.");
+      }
+      if (scan && (metadata.cwd !== legacyThread.cwd || metadata.archived === true !== (legacyThread.archived === true))) {
+        throw new RpcError("CODEX_THREAD_NOT_ALLOWED", "Thread scope changed while reading history.");
       }
       if (legacyThread.turns.some((turn) => !isRecord16(turn) || typeof turn.id !== "string" || !Array.isArray(turn.items) || turn.items.some((item) => !isRecord16(item)))) {
         throw new RpcError("CODEX_INVALID_RESPONSE", "Codex App Server returned invalid Thread history content.");
@@ -118907,7 +118914,7 @@ function goCodexThreadHistory(thread, threadId, cwd2, limit, splitLarge = false)
   if (thread.id !== threadId || !Array.isArray(thread.turns) || cwd2 && cwd2 !== "~" && path !== cwd2) {
     throw new Error("history-mismatch");
   }
-  const historyOnly = path !== void 0 && normalizeCodexPathForCompare(path) === normalizeCodexPathForCompare(codexHistoryHome());
+  const historyOnly = thread.archived === true || thread.historyOnly === true || !path || normalizeCodexPathForCompare(path) === normalizeCodexPathForCompare(codexHistoryHome());
   const events = [];
   let turn = 0;
   let activeTurnId2;
@@ -118929,7 +118936,7 @@ function goCodexThreadHistory(thread, threadId, cwd2, limit, splitLarge = false)
       if (user) sawPrompt = true;
       if (!user && item.type !== "agentMessage") continue;
       const text = visibleText(item);
-      if (!text || !user && item.phase === "final_answer" && item.delivery == null && silentHeartbeat.test(text)) continue;
+      if (!text || !user && silentHeartbeat.test(text)) continue;
       if (limit === void 0 && user && !title) title = titleLine(text);
       const id7 = string4(item.id) || "history-" + (string4(current.id) || turn) + "-" + index;
       if (prompt && turnId) promptTurns.set(events.length + 1, turnId);
@@ -119997,6 +120004,12 @@ var CodexPeerBridge = class {
   closed = false;
   async call(input4) {
     return this.callDomain(input4, true);
+  }
+  async hiveRevision(threadId) {
+    this.requireOpen();
+    const revision = await this.domain.hiveRevision(this.context.connectionId, this, threadId);
+    this.requireOpen();
+    return revision;
   }
   async probeHiveDesktop(threadId, cwd2, cursor3) {
     this.requireOpen();
@@ -124098,6 +124111,14 @@ var CodexRemoteDomain = class {
     };
     return threadId === void 0 ? action() : this.threadLifecycle.use(threadId, action);
   }
+  async hiveRevision(connectionId, peer, threadId) {
+    if (this.peers.get(connectionId) !== peer) throw new RpcError("CODEX_CONNECTION_CLOSED", "The Codex connection is closed.");
+    parseCodexCall("dsh/sessionHistory", { threadId });
+    const check2 = this.captureCallScope(connectionId);
+    const revision = await this.historyReader.revision(threadId);
+    check2();
+    return revision;
+  }
   // Private to the authenticated Go reader. This is not a client RPC.
   async probeHiveDesktop(connectionId, peer, threadId, cwd2, cursor3) {
     if (process.env.DSH_GO_OWNER_WATCH !== "1" || this.peers.get(connectionId) !== peer) return;
@@ -124119,6 +124140,9 @@ var CodexRemoteDomain = class {
       const watermark = prepareResume ? this.frameBuffer.currentSeq() : void 0;
       const thread = await this.historyReader.readThreadForHistory(connectionId, threadId, assertCurrent, goTextItem);
       assertCurrent();
+      if (thread.archived === true && (prepareResume || process.env.DSH_REMOTE_CODEX_ARCHIVED_PREVIEWS !== "1")) {
+        throw new RpcError("CODEX_THREAD_NOT_ALLOWED", "Archived threads are available for preview only.");
+      }
       const candidate = process.env.DSH_GO_OWNER_WATCH === "1" && limit === void 0 && (!cwd2 || thread.cwd === cwd2) ? desktopCandidate(thread) : void 0;
       const activity = candidate ? await desktopActivity(
         (method, params, timeout) => this.callUpstream(method, params, timeout),
@@ -138306,6 +138330,7 @@ var RelayCatalogues = class {
   chatUntil = 0;
   awaitingSnapshot = false;
   chatStream;
+  probe = false;
   chatTransfer;
   pages = 0;
   get active() {
@@ -138327,21 +138352,41 @@ var RelayCatalogues = class {
     this.sending = false;
     this.next();
   }
-  openingChat(streamId) {
+  openingChat(streamId, probe) {
     this.awaitingSnapshot = true;
     this.chatStream = streamId;
+    this.probe = probe;
     this.chatTransfer = void 0;
     this.chatUntil = performance.now() + 5e3;
     this.schedule();
   }
-  // DSH starts its pump before stream.open returns. Reserve time before
-  // dispatch, independently of the Codex watch and its transfer cursor.
+  releaseChat(streamId) {
+    if (this.chatStream !== streamId) return;
+    this.awaitingSnapshot = false;
+    this.chatStream = void 0;
+    this.chatTransfer = void 0;
+    this.chatUntil = 0;
+    this.schedule();
+  }
+  // Both pumps can start before stream.open returns. Reserve before dispatch
+  // so a directory cannot enter the send queue during an asynchronous open.
   beginSessionRead(message) {
     if (this.channel.mode !== "Relay" || message.type !== "rpc.request" || !isRecord30(message.payload)) return;
     const { method, params } = message.payload;
     if (!isRecord30(params)) return;
     const now = performance.now();
     this.expireReads(now);
+    if (method === "harness.remote.stream.open" && params.endpoint === "agentBackends/watch") {
+      const { streamId, payload } = params;
+      if (typeof streamId !== "string" || !streamId || streamId.length > 128 || streamId === this.chatStream || !isRecord30(payload) || !isRecord30(payload.args) || !isRecord30(payload.args.request)) return;
+      const { hiveOnly, key, node: node2 } = payload.args.request;
+      if (hiveOnly === true || typeof key !== "string" && typeof node2 !== "string") return;
+      if (typeof key !== "string" && !this.probe && this.awaitingSnapshot && this.chatUntil > now) return;
+      this.openingChat(streamId, typeof key !== "string");
+      return (ok4) => {
+        if (!ok4) this.releaseChat(streamId);
+      };
+    }
     if (method === "harness.remote.transfer.read" || method === "harness.remote.transfer.close") {
       for (const read2 of this.sessionReads) {
         if (!read2.transfer || read2.transfer.id !== params.transferId) continue;
@@ -138356,6 +138401,10 @@ var RelayCatalogues = class {
     const close = method === "harness.remote.stream.close";
     if (follow || close) {
       if (typeof params.streamId !== "string" || !params.streamId || params.streamId.length > 128) return;
+      const streamId = params.streamId;
+      if (close && !this.probe && streamId === this.chatStream) return (ok4) => {
+        if (ok4) this.releaseChat(streamId);
+      };
       for (const read2 of this.sessionReads) {
         if (read2.streamId === params.streamId) return close ? (ok4) => {
           if (ok4) this.finishRead(read2);
@@ -138383,6 +138432,7 @@ var RelayCatalogues = class {
   beginFrame(message) {
     if (message.type !== "event" || !isRecord30(message.payload) || !isRecord30(message.payload.data)) return;
     const { streamId, value, transfer } = message.payload.data;
+    if (message.payload.event === "harness.remote.stream.closed" && typeof streamId === "string" && streamId === this.chatStream && !this.probe) return () => this.releaseChat(streamId);
     if (typeof streamId === "string" && this.sessionReads.size) {
       this.expireReads(performance.now());
       for (const read of this.sessionReads) {
@@ -138604,12 +138654,11 @@ var ConnectionController = class {
       const limit = connection.channel.maxSecureMessageBytes ?? MAX_SECURE_MESSAGE_BYTES;
       if (encodedResponse.byteLength <= limit) {
         const queue = connection.catalogues;
-        const action = queue?.active && response.type === "rpc.response" ? relayAction(message, encodedResponse.byteLength) : void 0;
-        if (queue && action && action !== "catalogue") queue.openingChat(action.streamId);
-        if (queue && action === "catalogue") {
+        const catalogue = queue?.active && response.type === "rpc.response" && isLargeCatalogue(message, encodedResponse.byteLength);
+        if (catalogue) {
           const ready = queue.wait(encodedResponse.byteLength);
           if (!ready) {
-            const refused3 = createRpcError(message.id, "RATE_LIMITED", "Too many pending session catalogues.", void 0, true);
+            const refused3 = createRpcError(message.id, "RATE_LIMITED", "Too many pending catalogues.", void 0, true);
             await this.deliverToChannel(connection.channel, refused3, void 0, message);
             return;
           }
@@ -138623,7 +138672,7 @@ var ConnectionController = class {
         } finally {
           finish?.();
         }
-        if (action === "catalogue") queue?.sent();
+        if (catalogue) queue.sent();
       } else {
         const endpoint = extractEndpoint(message);
         this.logger?.warn("host response exceeds secure channel", {
@@ -138745,6 +138794,9 @@ var GO_TIMING_ENDPOINTS = /* @__PURE__ */ new Set([
   "agentBackends/watch",
   "agentBackends/call",
   "workspace/follow",
+  "session/control",
+  "pluginManager/listPlugins",
+  "pluginManager/listBundles",
   "settings/describe",
   "$events"
 ]);
@@ -138770,14 +138822,10 @@ function extractEndpoint(message) {
 function isRecord30(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-function relayAction(request2, bytes) {
-  if (request2.type !== "rpc.request" || !isRecord30(request2.payload)) return;
+function isLargeCatalogue(request2, bytes) {
+  if (bytes <= 128 * 1024 || request2.type !== "rpc.request" || !isRecord30(request2.payload)) return false;
   const { method, params } = request2.payload;
-  if (!isRecord30(params)) return;
-  if (method === "harness.remote.call" && params.endpoint === "session/list" && bytes > 128 * 1024) return "catalogue";
-  if (method === "harness.remote.stream.open" && params.endpoint === "agentBackends/watch" && typeof params.streamId === "string" && isRecord30(params.payload) && isRecord30(params.payload.args) && isRecord30(params.payload.args.request) && params.payload.args.request.hiveOnly !== true && (typeof params.payload.args.request.key === "string" || typeof params.payload.args.request.node === "string")) {
-    return { streamId: params.streamId };
-  }
+  return method === "harness.remote.call" && isRecord30(params) && (params.endpoint === "session/list" || params.endpoint === "pluginManager/listBundles" || params.endpoint === "pluginManager/listPlugins");
 }
 var ALLOWED_CONTROL_LOG_CODES = /* @__PURE__ */ new Set([
   ...errorCodes,
@@ -141677,6 +141725,37 @@ function closeCode(code) {
   return "CONNECTION_FAILED";
 }
 
+// packages/plugin/src/relay-plugin-inventory.ts
+function relayPluginInventory(endpoint, result, relay) {
+  if (!relay || !result.ok || !Array.isArray(result.value) || endpoint !== "pluginManager/listPlugins" && endpoint !== "pluginManager/listBundles") return result;
+  const bundles = endpoint === "pluginManager/listBundles";
+  function icon(entry2) {
+    if (!isRecord6(entry2) || !isRecord6(entry2.meta)) return;
+    const value = entry2.meta.icon;
+    if (typeof value === "string" && value.startsWith("data:image/")) return value;
+  }
+  let bytes = 0;
+  for (const entry2 of result.value) {
+    bytes += icon(entry2)?.length ?? 0;
+    if (bundles && isRecord6(entry2) && Array.isArray(entry2.rows)) {
+      for (const row of entry2.rows) bytes += icon(row)?.length ?? 0;
+    }
+    if (bytes >= 128 * 1024) break;
+  }
+  if (bytes < 128 * 1024) return result;
+  const trim = (entry2) => {
+    if (!isRecord6(entry2) || !isRecord6(entry2.meta) || !icon(entry2)) return entry2;
+    const meta3 = { ...entry2.meta };
+    delete meta3.icon;
+    return { ...entry2, meta: meta3 };
+  };
+  return { ...result, value: result.value.map((entry2) => {
+    const bundle = trim(entry2);
+    if (!bundles || !isRecord6(bundle) || !Array.isArray(bundle.rows)) return bundle;
+    return { ...bundle, rows: bundle.rows.map(trim) };
+  }) };
+}
+
 // packages/plugin/src/hive/not-live.ts
 var NotLive = class extends Error {
 };
@@ -143047,7 +143126,11 @@ var HarnessRemoteBridge = class {
         } catch {
         }
       }
-      const result = params.endpoint === "directoryPicker/list" && needsDirectoryFallback(nativeResult) ? await this.directoryList(params.payload, signal) : filterRemotePluginInventory(params.endpoint, nativeResult);
+      const result = params.endpoint === "directoryPicker/list" && needsDirectoryFallback(nativeResult) ? await this.directoryList(params.payload, signal) : relayPluginInventory(
+        params.endpoint,
+        filterRemotePluginInventory(params.endpoint, nativeResult),
+        process.env.DSH_GO_OWNER_WATCH === "1" && this.workspaceReadTransport?.mode?.() === "Relay"
+      );
       const durationMs = Math.round(performance.now() - startedAt);
       this.logger?.debug("harness remote call ok", {
         endpoint: params.endpoint,
@@ -145202,7 +145285,7 @@ var HiveFeeds = class {
           frames.push(["data", ch, entries, { head: feed.head, ...reset ? { epoch: feed.epoch, floor } : {} }]);
           reader.first = false;
           reader.waiting = entries.length > 0;
-          if (reader.waiting && !link3.hiveOnly && reader.name.startsWith(this.id + "/s/codex/")) {
+          if (process.env.DSH_GO_OWNER_WATCH === "1" && reader.waiting && !link3.hiveOnly && reader.name.startsWith(this.id + "/s/codex/")) {
             reader.deadline ??= now + 45e3;
           }
           reader.sent = entries.at(-1)?.[0] ?? feed.head;
@@ -146236,7 +146319,7 @@ var CodexObservers = class {
       }
       const info = record5(record5(await this.revision(row.id)).thread);
       if (!canPublish()) return;
-      if (info.id !== row.id || info.cwd !== row.cwd) {
+      if (info.id !== row.id || info.cwd !== row.cwd || info.archived === true) {
         this.drop(row.key);
         return;
       }
@@ -146699,7 +146782,7 @@ var HiveHost = class {
     this.observers = new CodexObservers(
       this.feeds,
       (id7, cwd2) => this.codexHistory(id7, cwd2),
-      (threadId) => this.peer.call({ method: "thread/read", params: { threadId, includeTurns: false } }),
+      (threadId) => this.peer.hiveRevision?.(threadId) ?? this.peer.call({ method: "thread/read", params: { threadId, includeTurns: false } }),
       this.peer.probeHiveDesktop?.bind(this.peer)
     );
   }
@@ -146836,10 +146919,11 @@ var HiveHost = class {
     const here = { id: this.feeds.id, name: "Remote", agents: this.agents() };
     this.feeds.append(this.feeds.id + "/hive", { here: { ...here, sessions } }, "here", { here: { ...here, sessions: [] } });
   }
+  ownerLifetime = new AbortController();
   get directGo() {
-    return process.env.DSH_GO_OWNER_WATCH === "1" && !!this.peerDeviceId && this.peerDeviceId !== "local" && this.feeds.directRole() !== "restricted";
+    return process.env.DSH_GO_OWNER_WATCH === "1" && !!this.peerDeviceId && this.peerDeviceId !== "local" && !this.ownerLifetime.signal.aborted && this.feeds.directRole() !== "restricted";
   }
-  // Only the local build negotiates Go's native per-session protocol, on
+  // Only the opt-in compatibility mode negotiates Go's native per-session protocol, on
   // the authenticated owner RPC. Guest frames cannot create this iterator.
   pairedWatch(payload, signal, logger2, mode2, transferFrames = false) {
     if (!this.directGo) {
@@ -146848,22 +146932,23 @@ var HiveHost = class {
     const owner = ownerSubscription.safeParse(payload);
     if (owner.success) {
       const key = owner.data.args.request.key;
-      return this.ownerWatch(key, AbortSignal.any([signal, this.lifetime.signal]), logger2, mode2, transferFrames);
+      return this.ownerWatch(key, AbortSignal.any([signal, this.lifetime.signal, this.ownerLifetime.signal]), logger2, mode2, transferFrames);
     }
     const { hiveOnly } = hiveSubscription.parse(payload).args.request;
     if (hiveOnly) return this.watch(payload, signal);
     logger2?.info("Go chat channel negotiated");
     return (async function* () {
-      yield { v: 0 };
+      await new Promise((resolve13) => setImmediate(resolve13));
+      if (!signal.aborted) yield { v: 0 };
     })();
   }
   async *ownerWatch(key, signal, logger2, mode2, transferFrames = false) {
     const started = Date.now();
     await new Promise((resolve13) => setImmediate(resolve13));
-    if (signal.aborted) return;
+    if (signal.aborted || !this.directGo) return;
     const view2 = record5(await this.dispatch({ op: "attach", key, feed: true }));
     const session2 = this.sessions.get(key);
-    if (signal.aborted) return;
+    if (signal.aborted || !this.directGo) return;
     if (view2.key !== key || typeof view2.feed !== "string" || session2?.visitor || session2?.room || !session2 && !this.observers.has(key)) throw new NotLive();
     const readMs = Date.now() - started;
     logger2?.info("Go chat snapshot ready", { readMs, relay: mode2?.() === "Relay" });
@@ -146903,7 +146988,7 @@ var HiveHost = class {
       const tail = !session2 && stateChanged && current.status === "running" ? [...delivered, { type: "session.status", status: "running" }] : delivered;
       for (const events of ownerPages(prefix, tail, budget)) {
         pages++;
-        if (signal.aborted) return;
+        if (signal.aborted || !this.directGo) return;
         count += events.length;
         if (first2) {
           first2 = false;
@@ -146919,6 +147004,10 @@ var HiveHost = class {
   watch(payload, signal) {
     const { node: node2, hiveOnly } = hiveSubscription.parse(payload).args.request;
     const stream = this.feeds.watch(node2, signal, { hiveOnly: hiveOnly === true });
+    if (this.feeds.directRole(node2) === "restricted") {
+      this.ownerLifetime.abort();
+      this.observers.close();
+    }
     this.publish();
     return stream;
   }
@@ -147085,15 +147174,15 @@ var HiveHost = class {
     if (this.closed) throw new Error("closed");
     return goAcpHistory(page, workspacePath);
   }
-  async codexHistory(threadId, cwd2, limit, prepareResume = false) {
+  async codexHistory(threadId, cwd2, limit, prepareResume = false, room = false) {
     const key = "codex/" + threadId;
     if (threadId.startsWith(archivedCodexPrefix)) {
       if (process.env.DSH_REMOTE_CODEX_ARCHIVED_PREVIEWS !== "1") throw new Error("unavailable");
       threadId = threadId.slice(archivedCodexPrefix.length);
     }
-    if (this.peer.readHiveHistory) {
+    if (this.directGo && !room && this.peer.readHiveHistory) {
       const history2 = await this.peer.readHiveHistory(threadId, cwd2, limit, prepareResume);
-      if (this.closed) throw new Error("closed");
+      if (this.closed || !this.directGo) throw new Error("closed");
       return restorePromptIds(history2, this.submissions.promptIds(this.peerDeviceId, key));
     }
     const page = await this.peer.call({ method: "dsh/sessionHistory", params: { threadId, maxMessages: Math.min(limit ?? 100, CODEX_HISTORY_PAGE_MAX_MESSAGES) } });
@@ -147130,9 +147219,9 @@ var HiveHost = class {
           const loaded = record5(await this.acp.call({ method: "session/load", params: { backend: agent.acp, sessionId } }));
           result = { thread: { id: loaded.sessionId ?? sessionId, cwd: history2.cwd } };
         } else {
-          history2 = await this.codexHistory(sessionId, target3.cwd, void 0, true);
-          if (history2.historyOnly || (forRoom || claim2) && history2.activeTurnId) throw new Error("busy");
-          if (claim2 && (!claim2.current() || history2.cwd !== claim2.cwd)) throw new Error("scope-changed");
+          history2 = await this.codexHistory(sessionId, target3.cwd, void 0, true, forRoom);
+          if (history2.historyOnly || (forRoom || this.directGo || claim2) && history2.activeTurnId) throw new Error("busy");
+          if (claim2 && (!this.directGo || !claim2.current() || history2.cwd !== claim2.cwd)) throw new Error("scope-changed");
           result = await this.peer.call({ method: "thread/resume", params: { threadId: sessionId } });
         }
       } else if (agent.id === "dsh") {
@@ -147182,7 +147271,7 @@ var HiveHost = class {
         session2.options = catalog.options;
         session2.nativeMode = catalog.current;
       }
-      if (claim2 && (!claim2.current() || !history2 || history2.activeTurnId || session2.cwd !== claim2.cwd || record5(thread.status).type === "active")) throw new Error("busy");
+      if (claim2 && (!this.directGo || !claim2.current() || !history2 || history2.activeTurnId || session2.cwd !== claim2.cwd || record5(thread.status).type === "active")) throw new Error("busy");
       if (history2) {
         session2.turn = history2.turn;
         session2.seq = history2.seq;
@@ -147217,7 +147306,7 @@ var HiveHost = class {
           await this.setMode(session2, mode2);
         }
         if (claim2 && history2) {
-          if (!claim2.current() || session2.busy) throw new Error("busy");
+          if (!this.directGo || !claim2.current() || session2.busy) throw new Error("busy");
           claim2.commit(history2);
           this.feeds.remove(session2.feed);
           session2.feed = claim2.feed;
@@ -147251,7 +147340,7 @@ var HiveHost = class {
     if (!parsed.success) return rejectedRequest(payload, parsed.error.issues[0], logger2);
     try {
       const req = parsed.data.args.request;
-      if (req.op === "submit" && req.key.startsWith("codex/")) {
+      if (this.directGo && req.op === "submit" && req.key.startsWith("codex/")) {
         const result = await this.submissions.once(this.peerDeviceId, req.key, req.input.clientMessageId, () => this.dispatch(req));
         return { ok: true, result };
       }
@@ -147294,7 +147383,7 @@ var HiveHost = class {
     if (req.op === "preview") {
       const agent = this.agent(req.backend);
       if (!agent.acp && agent.id !== "codex") throw new Error("unsupported");
-      const { events, hasEarlier } = agent.acp ? await this.acpHistory(agent.acp, req.sessionId, req.cwd, req.limit) : await this.codexHistory(req.sessionId, req.cwd, req.limit);
+      const { events, hasEarlier } = agent.acp ? await this.acpHistory(agent.acp, req.sessionId, req.cwd, req.limit) : await this.codexHistory(req.sessionId, req.cwd, req.limit ?? 100);
       return { events, hasEarlier };
     }
     if (req.op === "sessions") {
@@ -147424,7 +147513,7 @@ var HiveHost = class {
       return {};
     }
     let session2 = this.sessions.get(req.key);
-    if (!session2 && req.key.startsWith("codex/") && this.peer.readHiveHistory && !visitor) {
+    if (!session2 && this.directGo && req.key.startsWith("codex/") && this.peer.readHiveHistory && !visitor) {
       if (req.op === "attach") {
         this.agent("codex");
         return this.observers.attach(req.key);
@@ -147491,7 +147580,7 @@ var HiveHost = class {
         }
         const result = record5(await this.peer.call({ method: "turn/start", params: { threadId, input: [{ type: "text", text }] } }));
         const turnId = string4(record5(result.turn).id);
-        if (turnId) this.submissions.confirm(this.peerDeviceId, req.key, clientMessageId, turnId);
+        if (turnId && this.directGo) this.submissions.confirm(this.peerDeviceId, req.key, clientMessageId, turnId);
         if (session2.busy && session2.turn === turn) session2.turnId ??= turnId;
         return { accepted: true };
       } catch (error62) {
@@ -147499,7 +147588,7 @@ var HiveHost = class {
           session2.finish("failed");
           this.publish();
         }
-        if (session2.agent.id === "codex") throw new SubmissionUnknown();
+        if (this.directGo && session2.agent.id === "codex") throw new SubmissionUnknown();
         throw error62;
       }
     }

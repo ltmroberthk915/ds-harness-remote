@@ -287,7 +287,7 @@ export class CodexObservers {
       }
       const info = record(record(await this.revision(row.id)).thread)
       if (!canPublish()) return
-      if (info.id !== row.id || info.cwd !== row.cwd) { this.drop(row.key); return }
+      if (info.id !== row.id || info.cwd !== row.cwd || info.archived === true) { this.drop(row.key); return }
       const stamp = typeof info.updatedAt === 'number' ? info.updatedAt : undefined
       const writing = record(info.status).type === 'active' || !!row.active
       const age = Date.now() - row.lastRead
