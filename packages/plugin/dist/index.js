@@ -76903,7 +76903,7 @@ function parseIpv6(value) {
 }
 
 // packages/plugin/src/version.ts
-var PLUGIN_VERSION = "0.6.12-go.5";
+var PLUGIN_VERSION = "0.6.12-go.6";
 
 // packages/plugin/src/server-api.ts
 var TERMINAL_CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/u;
@@ -138092,6 +138092,7 @@ var RelayCatalogues = class {
   sending = false;
   headSince = 0;
   chatUntil = 0;
+  awaitingSnapshot = false;
   pages = 0;
   get active() {
     return this.channel.mode === "Relay" || this.pending.length > 0;
@@ -138113,10 +138114,12 @@ var RelayCatalogues = class {
     this.next();
   }
   openingChat() {
-    this.chatUntil = performance.now() + 400;
+    this.awaitingSnapshot = true;
+    this.chatUntil = performance.now() + 5e3;
     this.schedule();
   }
   beginPage() {
+    this.awaitingSnapshot = false;
     this.pages++;
     this.schedule();
     return () => {
@@ -138138,7 +138141,7 @@ var RelayCatalogues = class {
     const head = this.pending[0];
     if (!head || this.sending) return;
     clearTimeout(this.timer);
-    const deadline = this.headSince + 1200;
+    const deadline = this.headSince + (this.awaitingSnapshot ? 7e3 : 1200);
     const due = this.pages ? deadline : Math.min(deadline, Math.max(this.chatUntil, this.headSince + 32));
     const delay2 = due - performance.now();
     if (this.channel.mode === "Relay" && delay2 > 0) {
@@ -138449,7 +138452,7 @@ function relayAction(request2, bytes) {
   const { method, params } = request2.payload;
   if (!isRecord30(params)) return;
   if (method === "harness.remote.call" && params.endpoint === "session/list" && bytes > 128 * 1024) return "catalogue";
-  if (method === "harness.remote.stream.open" && params.endpoint === "agentBackends/watch" && isRecord30(params.payload) && isRecord30(params.payload.args) && isRecord30(params.payload.args.request) && typeof params.payload.args.request.key === "string") return "chat";
+  if (method === "harness.remote.stream.open" && params.endpoint === "agentBackends/watch" && isRecord30(params.payload) && isRecord30(params.payload.args) && isRecord30(params.payload.args.request) && (typeof params.payload.args.request.key === "string" || typeof params.payload.args.request.node === "string")) return "chat";
 }
 function isChatPage(message) {
   if (message.type !== "event" || !isRecord30(message.payload) || message.payload.event !== "harness.remote.frame" || !isRecord30(message.payload.data)) return false;
@@ -140554,7 +140557,7 @@ var HostServerConnection = class {
       Buffer.byteLength(wireFrame, "utf8"),
       () => this.tunnels.get(tunnel.connectionId) === tunnel && tunnel.channel !== void 0 && socket.readyState === 1
     );
-    await waitForRelayCapacity(socket, process.env.DSH_GO_OWNER_WATCH === "1" ? { highWaterBytes: 96 * 1024, stallTimeoutMs: 5e3, maxWaitMs: 9e3 } : void 0);
+    await waitForRelayCapacity(socket, process.env.DSH_GO_OWNER_WATCH === "1" ? { highWaterBytes: 192 * 1024, stallTimeoutMs: 9500, maxWaitMs: 12e3 } : void 0);
     if (this.tunnels.get(tunnel.connectionId) !== tunnel || tunnel.channel === void 0) {
       throw new Error("Relay tunnel closed");
     }
@@ -141662,12 +141665,53 @@ function filterArchivedSessionRows(endpoint, items, options, archivedSet, archiv
   const excluded = archivedOrSubagentIds ?? collectArchivedAndSubagentIds(items, effectiveSet);
   return items.filter((item) => !isRecord31(item) || typeof item.sessionId !== "string" || !excluded.has(item.sessionId));
 }
+var goListFields = [
+  "sessionId",
+  "updatedAt",
+  "running",
+  "blank",
+  "agentAvailable",
+  "cwd",
+  "parentSessionId",
+  "origin",
+  "archived",
+  "archivedAt",
+  "createdAt",
+  "pinned",
+  "unread"
+];
+var goProjectionFields = [
+  "title",
+  "turnOutline",
+  "inbox",
+  "subagentCatalog",
+  "subagentTiming",
+  "subagent",
+  "agentTeam",
+  "modelSelection",
+  "agentPreset",
+  "sessionListMetadata",
+  "remoteStatusKnown",
+  "status",
+  "activeTurnId"
+];
+function selectFields(source, keys) {
+  const out = {};
+  for (const key of keys) if (Object.hasOwn(source, key)) out[key] = source[key];
+  return out;
+}
 function goRelaySessionList(result) {
   return transformSessionListResult(result, (rows) => rows.map((row) => {
     if (!isRecord31(row) || !isRecord31(row.projections) || !isRecord31(row.projections.values)) return row;
     const values = { ...row.projections.values };
     for (const key of ["sessionStats", "tokenUsage", "contextPressure", "contextBreakdown"]) delete values[key];
     if (!nonEmptyTitle(values.title) && nonEmptyTitle(row.title)) values.title = row.title;
+    if (rows.length > 256) {
+      return { ...selectFields(row, goListFields), projections: {
+        ...selectFields(row.projections, ["kind", "asOfSeq"]),
+        values: selectFields(values, goProjectionFields)
+      } };
+    }
     return { ...row, projections: { ...row.projections, values } };
   }));
 }

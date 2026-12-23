@@ -1,6 +1,25 @@
 import { expect, it } from 'vitest'
 import { goRelaySessionList } from '../src/session-list-cache.js'
 
+it('sends only list fields for large Relay accounts while preserving each user and child row', () => {
+  const items = Array.from({ length: 1900 }, (_, i) => ({
+    sessionId: String(i), cwd: 'workspace', parentSessionId: i ? '0' : null, updatedAt: i,
+    title: 'Session ' + i, running: false, blank: false, origin: 'local',
+    projections: { kind: 'sequenced', asOfSeq: i, values: {
+      turnOutline: [{ prompt: 'prompt' }], inbox: {}, subagentCatalog: ['child'], modelSelection: 'ok',
+      largeEditorState: 'x'.repeat(2048),
+    } },
+  }))
+  const result = goRelaySessionList({ ok: true, value: { items } })
+  if (!result.ok) throw new Error('catalogue failed')
+  const rows = (result.value as { items: typeof items }).items
+  expect(rows.map(row => row.sessionId)).toEqual(items.map(row => row.sessionId))
+  expect(rows.at(-1)).toMatchObject({ updatedAt: 1899, parentSessionId: '0', cwd: 'workspace',
+    projections: { kind: 'sequenced', asOfSeq: 1899, values: { title: 'Session 1899',
+      turnOutline: [{ prompt: 'prompt' }], inbox: {}, subagentCatalog: ['child'], modelSelection: 'ok' } } })
+  expect(JSON.stringify(result).length).toBeLessThan(JSON.stringify(items).length / 3)
+})
+
 it('preserves every result, title, search projection, child and cold marker on Relay without mutating the full cache', () => {
   const values = { turnOutline: ['a'], inbox: {}, subagentCatalog: ['child'], modelSelection: 'model' }
   const stats = { tokenUsage: 'x'.repeat(1200), sessionStats: {}, contextPressure: 1, contextBreakdown: [] }

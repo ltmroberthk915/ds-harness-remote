@@ -27,6 +27,7 @@ class RelayCatalogues {
   private sending = false
   private headSince = 0
   private chatUntil = 0
+  private awaitingSnapshot = false
   private pages = 0
 
   constructor(private readonly channel: AuthenticatedPeerChannel) {}
@@ -56,11 +57,16 @@ class RelayCatalogues {
   }
 
   openingChat(): void {
-    this.chatUntil = performance.now() + 400
+    // After a fresh link Go probes a node first. The actual key watch may
+    // arrive seconds later, followed by a slow desktop read. Do not start a
+    // multi-megabyte, non-preemptible directory send between those steps.
+    this.awaitingSnapshot = true
+    this.chatUntil = performance.now() + 5_000
     this.schedule()
   }
 
   beginPage(): () => void {
+    this.awaitingSnapshot = false
     this.pages++
     this.schedule()
     return () => {
@@ -86,7 +92,7 @@ class RelayCatalogues {
     const head = this.pending[0]
     if (!head || this.sending) return
     clearTimeout(this.timer)
-    const deadline = this.headSince + 1_200
+    const deadline = this.headSince + (this.awaitingSnapshot ? 7_000 : 1_200)
     const due = this.pages ? deadline : Math.min(deadline, Math.max(this.chatUntil, this.headSince + 32))
     const delay = due - performance.now()
     if (this.channel.mode === 'Relay' && delay > 0) {
@@ -460,7 +466,7 @@ function relayAction(request: RemoteMessage, bytes: number): 'catalogue' | 'chat
   if (method === 'harness.remote.call' && params.endpoint === 'session/list' && bytes > 128 * 1024) return 'catalogue'
   if (method === 'harness.remote.stream.open' && params.endpoint === 'agentBackends/watch'
     && isRecord(params.payload) && isRecord(params.payload.args) && isRecord(params.payload.args.request)
-    && typeof params.payload.args.request.key === 'string') return 'chat'
+    && (typeof params.payload.args.request.key === 'string' || typeof params.payload.args.request.node === 'string')) return 'chat'
 }
 
 function isChatPage(message: RemoteMessage): boolean {

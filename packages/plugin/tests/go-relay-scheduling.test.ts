@@ -65,6 +65,30 @@ afterEach(() => {
   vi.unstubAllEnvs()
 })
 
+it('protects the static history through a slow node probe, key watch and native read', async () => {
+  const phone = await fixture().connect()
+  phone.push(createRpcRequest('harness.remote.stream.open', {
+    endpoint: 'agentBackends/watch', streamId: 'probe', payload: { args: { request: { node: 'phone' } } },
+  }, 'probe'))
+  await vi.advanceTimersByTimeAsync(500)
+  phone.push(list('catalogue'))
+  await vi.advanceTimersByTimeAsync(2700)
+  phone.push(watch())
+  await vi.advanceTimersByTimeAsync(1800)
+  expect(phone.order()).toEqual(['probe', 'watch'])
+  await phone.publish(page(1))
+  await vi.advanceTimersByTimeAsync(110)
+  expect(phone.order()).toEqual(['probe', 'watch', 1, 'catalogue'])
+})
+
+it('releases a catalogue when the client probes without opening any chat', async () => {
+  const phone = await fixture().connect()
+  phone.push(watch())
+  phone.push(list('catalogue'))
+  await vi.advanceTimersByTimeAsync(5100)
+  expect(phone.order()).toEqual(['watch', 'catalogue'])
+})
+
 it('keeps one large Relay list in flight and lets all five chat pages run before the remaining three lists', async () => {
   const phone = await fixture().connect()
   let release!: () => void

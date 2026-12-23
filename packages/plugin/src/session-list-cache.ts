@@ -301,12 +301,33 @@ function filterArchivedSessionRows(
 // The phone gets usage details from session/control and session/projections.
 // On Relay, keep those potentially large objects out of repeated catalogue
 // responses. Do not modify the shared cache, search data, or cold sessions.
+const goListFields = [
+  'sessionId', 'updatedAt', 'running', 'blank', 'agentAvailable', 'cwd', 'parentSessionId', 'origin',
+  'archived', 'archivedAt', 'createdAt', 'pinned', 'unread',
+]
+const goProjectionFields = [
+  'title', 'turnOutline', 'inbox', 'subagentCatalog', 'subagentTiming', 'subagent', 'agentTeam',
+  'modelSelection', 'agentPreset', 'sessionListMetadata', 'remoteStatusKnown', 'status', 'activeTurnId',
+]
+function selectFields(source: Record<string, unknown>, keys: string[]) {
+  const out: Record<string, unknown> = {}
+  for (const key of keys) if (Object.hasOwn(source, key)) out[key] = source[key]
+  return out
+}
 export function goRelaySessionList(result: TypertRpcResult): TypertRpcResult {
   return transformSessionListResult(result, rows => rows.map(row => {
     if (!isRecord(row) || !isRecord(row.projections) || !isRecord(row.projections.values)) return row
     const values = { ...row.projections.values }
     for (const key of ['sessionStats', 'tokenUsage', 'contextPressure', 'contextBreakdown']) delete values[key]
     if (!nonEmptyTitle(values.title) && nonEmptyTitle(row.title)) values.title = row.title
+    // Large Go directories otherwise repeat editor state, plugin details
+    // and titles in every response. Go consumes the projected title.
+    // Preserve search, sorting and subagent inputs. Detail reads stay intact.
+    if (rows.length > 256) {
+      return { ...selectFields(row, goListFields), projections: {
+        ...selectFields(row.projections, ['kind', 'asOfSeq']), values: selectFields(values, goProjectionFields),
+      } }
+    }
     return { ...row, projections: { ...row.projections, values } }
   }))
 }

@@ -1574,7 +1574,7 @@ export class HostServerConnection {
     // work. Break a stalled leg before Go's 15 s stream-open deadline. We
     // still serialize full messages, preserve ordering and obey relay pacing.
     await waitForRelayCapacity(socket, process.env.DSH_GO_OWNER_WATCH === '1'
-      ? { highWaterBytes: 96 * 1024, stallTimeoutMs: 5000, maxWaitMs: 9000 }
+      ? { highWaterBytes: 192 * 1024, stallTimeoutMs: 9500, maxWaitMs: 12_000 }
       : undefined)
     if (this.tunnels.get(tunnel.connectionId) !== tunnel || tunnel.channel === undefined) {
       throw new Error('Relay tunnel closed')
