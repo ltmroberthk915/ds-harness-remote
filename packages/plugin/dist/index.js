@@ -2278,7 +2278,7 @@ var require_websocket = __commonJS({
     var http2 = __require("http");
     var net2 = __require("net");
     var tls3 = __require("tls");
-    var { randomBytes: randomBytes18, createHash: createHash12 } = __require("crypto");
+    var { randomBytes: randomBytes18, createHash: createHash14 } = __require("crypto");
     var { Duplex, Readable: Readable2 } = __require("stream");
     var { URL: URL2 } = __require("url");
     var PerMessageDeflate2 = require_permessage_deflate();
@@ -2946,7 +2946,7 @@ var require_websocket = __commonJS({
           abortHandshake(websocket, socket, "Invalid Upgrade header");
           return;
         }
-        const digest = createHash12("sha1").update(key + GUID).digest("base64");
+        const digest = createHash14("sha1").update(key + GUID).digest("base64");
         if (res.headers["sec-websocket-accept"] !== digest) {
           abortHandshake(websocket, socket, "Invalid Sec-WebSocket-Accept header");
           return;
@@ -3227,7 +3227,7 @@ var require_stream = __commonJS({
       };
       duplex._final = function(callback) {
         if (ws.readyState === ws.CONNECTING) {
-          ws.once("open", function open9() {
+          ws.once("open", function open10() {
             duplex._final(callback);
           });
           return;
@@ -3248,7 +3248,7 @@ var require_stream = __commonJS({
       };
       duplex._write = function(chunk, encoding, callback) {
         if (ws.readyState === ws.CONNECTING) {
-          ws.once("open", function open9() {
+          ws.once("open", function open10() {
             duplex._write(chunk, encoding, callback);
           });
           return;
@@ -3315,7 +3315,7 @@ var require_websocket_server = __commonJS({
     var EventEmitter3 = __require("events");
     var http2 = __require("http");
     var { Duplex } = __require("stream");
-    var { createHash: createHash12 } = __require("crypto");
+    var { createHash: createHash14 } = __require("crypto");
     var extension3 = require_extension();
     var PerMessageDeflate2 = require_permessage_deflate();
     var subprotocol2 = require_subprotocol();
@@ -3622,7 +3622,7 @@ var require_websocket_server = __commonJS({
           );
         }
         if (this._state > RUNNING) return abortHandshake(socket, 503);
-        const digest = createHash12("sha1").update(key + GUID).digest("base64");
+        const digest = createHash14("sha1").update(key + GUID).digest("base64");
         const headers = [
           "HTTP/1.1 101 Switching Protocols",
           "Upgrade: websocket",
@@ -7086,12 +7086,12 @@ function encodeDerTime(date6) {
 }
 function encodePem(label, der) {
   const base643 = der.toString("base64");
-  const lines = [];
+  const lines2 = [];
   for (let i = 0; i < base643.length; i += 64) {
-    lines.push(base643.slice(i, i + 64));
+    lines2.push(base643.slice(i, i + 64));
   }
   return `-----BEGIN ${label}-----
-${lines.join("\n")}
+${lines2.join("\n")}
 -----END ${label}-----
 `;
 }
@@ -8772,14 +8772,14 @@ function addressFromSocket(socket) {
   return [socket.remoteAddress, socket.remotePort];
 }
 async function waitForListening(server, host, port) {
-  return await new Promise((resolve13, reject) => {
+  return await new Promise((resolve14, reject) => {
     const onError = (error62) => {
       server.off("listening", onListening);
       reject(error62);
     };
     const onListening = () => {
       server.off("error", onError);
-      resolve13();
+      resolve14();
     };
     server.once("error", onError);
     server.once("listening", onListening);
@@ -9563,11 +9563,11 @@ function candidateToSdp(c) {
 function groupLines(sdp) {
   const session2 = [];
   const media = [];
-  let lines = sdp.split("\r\n");
-  if (lines.length === 1) {
-    lines = sdp.split("\n");
+  let lines2 = sdp.split("\r\n");
+  if (lines2.length === 1) {
+    lines2 = sdp.split("\n");
   }
-  lines.forEach((line) => {
+  lines2.forEach((line) => {
     if (line.startsWith("m=")) {
       media.push([line]);
     } else if (media.length > 0) {
@@ -10110,18 +10110,18 @@ function normalizeCandidateUfrag(message) {
   return { ...init, usernameFragment: fromString };
 }
 function settledState(event2, current, done) {
-  return new Promise((resolve13) => {
+  return new Promise((resolve14) => {
     if (done(current()) || event2.ended) {
-      resolve13(current());
+      resolve14(current());
       return;
     }
     const { unSubscribe } = event2.subscribe(
       (state2) => {
         if (!done(state2)) return;
         unSubscribe();
-        resolve13(state2);
+        resolve14(state2);
       },
-      () => resolve13(current())
+      () => resolve14(current())
     );
   });
 }
@@ -10636,7 +10636,7 @@ var init_lib = __esm({
           error62
         );
       };
-      watch = (cb, timeLimit) => new Promise((resolve13, reject) => {
+      watch = (cb, timeLimit) => new Promise((resolve14, reject) => {
         const timeout = timeLimit && setTimeout(() => {
           reject("Event watch timeout");
         }, timeLimit);
@@ -10645,22 +10645,22 @@ var init_lib = __esm({
           if (done) {
             if (timeout) clearTimeout(timeout);
             unSubscribe();
-            resolve13(args);
+            resolve14(args);
           }
         });
       });
-      asPromise = (timeLimit) => new Promise((resolve13, reject) => {
+      asPromise = (timeLimit) => new Promise((resolve14, reject) => {
         const timeout = timeLimit && setTimeout(() => {
           reject("Event asPromise timeout");
         }, timeLimit);
         this.once(
           (...args) => {
             if (timeout) clearTimeout(timeout);
-            resolve13(args);
+            resolve14(args);
           },
           () => {
             if (timeout) clearTimeout(timeout);
-            resolve13([]);
+            resolve14([]);
           },
           (err5) => {
             if (timeout) clearTimeout(timeout);
@@ -10962,7 +10962,7 @@ var init_lib = __esm({
         if (this.closed) {
           throw new Error("udp transport closed");
         }
-        await new Promise((resolve13, reject) => {
+        await new Promise((resolve14, reject) => {
           let settled = false;
           const settle2 = (error62) => {
             if (settled) return;
@@ -10970,7 +10970,7 @@ var init_lib = __esm({
             this.socket.off("listening", onListening);
             this.socket.off("error", onBindError);
             this.socket.off("close", onClose);
-            error62 ? reject(error62) : resolve13();
+            error62 ? reject(error62) : resolve14();
           };
           const onListening = () => {
             this.listening = true;
@@ -11168,7 +11168,7 @@ var init_lib = __esm({
         }
         const client = this.createClient();
         this.client = client;
-        this.connecting = new Promise((resolve13, reject) => {
+        this.connecting = new Promise((resolve14, reject) => {
           let settled = false;
           const settle2 = (error62) => {
             if (settled) return;
@@ -11177,7 +11177,7 @@ var init_lib = __esm({
             client.off(this.connectEvent, onConnect);
             client.off("error", onConnectError);
             this.rejectConnecting = void 0;
-            error62 ? reject(error62) : resolve13();
+            error62 ? reject(error62) : resolve14();
           };
           const onConnect = () => {
             settle2();
@@ -11224,13 +11224,13 @@ var init_lib = __esm({
       send = async (data2, addr) => {
         void addr;
         await this.connecting;
-        await new Promise((resolve13, reject) => {
+        await new Promise((resolve14, reject) => {
           this.client.write(data2, (err5) => {
             if (err5) {
               reject(err5);
               return;
             }
-            resolve13();
+            resolve14();
           });
         });
       };
@@ -12941,17 +12941,17 @@ var init_lib = __esm({
       }
       /** Marker for audio packets: true once per talkspurt, false otherwise. */
       takeTalkspurtMarker() {
-        const marker = this.talkspurtPending;
+        const marker2 = this.talkspurtPending;
         this.talkspurtPending = false;
-        return marker;
+        return marker2;
       }
-      buildPacket(payload, timestamp, marker) {
+      buildPacket(payload, timestamp, marker2) {
         const packet = new RtpPacket(
           new RtpHeader({
             payloadType: this.payloadType,
             sequenceNumber: this.sequenceNumber,
             timestamp,
-            marker,
+            marker: marker2,
             ssrc: this.ssrc
           }),
           payload
@@ -13690,9 +13690,9 @@ var init_lib = __esm({
         }
         for (; index < nalUnits.length; index++) {
           const nal = nalUnits[index];
-          const marker = index === nalUnits.length - 1;
+          const marker2 = index === nalUnits.length - 1;
           if (nal.length <= this.maxPayloadSize) {
-            packets.push(this.buildPacket(nal, rtpTimestamp, marker));
+            packets.push(this.buildPacket(nal, rtpTimestamp, marker2));
             continue;
           }
           if (nal.length < 3) {
@@ -13724,7 +13724,7 @@ var init_lib = __esm({
               this.buildPacket(
                 Buffer.concat([fuPayloadHdr, fuHeader, chunk]),
                 rtpTimestamp,
-                marker && isEnd
+                marker2 && isEnd
               )
             );
           }
@@ -13931,14 +13931,14 @@ var init_lib = __esm({
         }
         for (; index < nalUnits.length; index++) {
           const nal = nalUnits[index];
-          const marker = index === nalUnits.length - 1;
+          const marker2 = index === nalUnits.length - 1;
           if (nal.length < minH264NalLength(nal)) {
             throw new Error(
               `H.264 NAL unit too short: expected at least ${minH264NalLength(nal)} bytes (NAL header + data), got ${nal.length}`
             );
           }
           if (nal.length <= this.maxPayloadSize) {
-            packets.push(this.buildPacket(nal, rtpTimestamp, marker));
+            packets.push(this.buildPacket(nal, rtpTimestamp, marker2));
             continue;
           }
           const nalHeader = nal[0];
@@ -13963,7 +13963,7 @@ var init_lib = __esm({
               this.buildPacket(
                 Buffer.concat([Buffer.from([fuIndicator]), fuHeader, chunk]),
                 rtpTimestamp,
-                marker && isEnd
+                marker2 && isEnd
               )
             );
           }
@@ -14576,7 +14576,7 @@ var init_lib = __esm({
        * Re-wrap a pre-serialized 4-byte payload. Marker is controlled explicitly;
        * default false (not suitable for event start without marker=true).
        */
-      packetizeBuffer(data2, rtpTimestamp, marker = false) {
+      packetizeBuffer(data2, rtpTimestamp, marker2 = false) {
         if (data2.length < PAYLOAD_SIZE) {
           throw new Error(
             `telephone-event packetize: payload must be at least ${PAYLOAD_SIZE} bytes`
@@ -14585,7 +14585,7 @@ var init_lib = __esm({
         return this.buildPacket(
           data2.subarray(0, PAYLOAD_SIZE),
           rtpTimestamp,
-          marker
+          marker2
         );
       }
       /**
@@ -18481,10 +18481,10 @@ var init_lib = __esm({
       }
     };
     cancelable = (ex) => {
-      let resolve13;
+      let resolve14;
       let reject;
       const p = new Promise((r, f) => {
-        resolve13 = r;
+        resolve14 = r;
         reject = f;
       });
       p.then(() => {
@@ -18495,9 +18495,9 @@ var init_lib = __esm({
         onCancel.complete();
       });
       const onCancel = new Event2();
-      ex(resolve13, reject, onCancel).catch(() => {
+      ex(resolve14, reject, onCancel).catch(() => {
       });
-      return { awaitable: p, resolve: resolve13, reject };
+      return { awaitable: p, resolve: resolve14, reject };
     };
     COOKIE = 554869826;
     FINGERPRINT_LENGTH = 8;
@@ -18990,21 +18990,21 @@ var init_lib = __esm({
           clearTimeout(this.waitTimer);
           this.waitTimer = void 0;
         }
-        const resolve13 = this.waitResolve;
+        const resolve14 = this.waitResolve;
         this.waitResolve = void 0;
-        resolve13?.();
+        resolve14?.();
       }
       wait(ms) {
-        return new Promise((resolve13) => {
+        return new Promise((resolve14) => {
           if (this.ended || this.signal?.aborted) {
-            resolve13();
+            resolve14();
             return;
           }
-          this.waitResolve = resolve13;
+          this.waitResolve = resolve14;
           this.waitTimer = setTimeout(() => {
             this.waitTimer = void 0;
             this.waitResolve = void 0;
-            resolve13();
+            resolve14();
           }, ms);
         });
       }
@@ -19285,13 +19285,13 @@ var init_lib = __esm({
       async sendFrame(data2, addr) {
         const entry2 = await this.getSocket(addr);
         try {
-          await new Promise((resolve13, reject) => {
+          await new Promise((resolve14, reject) => {
             entry2.socket.write(encodeTcpFrame(data2), (error62) => {
               if (error62) {
                 reject(error62);
                 return;
               }
-              resolve13();
+              resolve14();
             });
           });
         } catch (error62) {
@@ -19374,7 +19374,7 @@ var init_lib = __esm({
         if (pending) {
           return await pending;
         }
-        const connecting = new Promise((resolve13, reject) => {
+        const connecting = new Promise((resolve14, reject) => {
           const socket = connect3({
             host: addr[0],
             port: addr[1],
@@ -19387,7 +19387,7 @@ var init_lib = __esm({
           };
           const onConnect = () => {
             socket.off("error", onError);
-            resolve13(entry2);
+            resolve14(entry2);
           };
           socket.once("error", onError);
           socket.once("connect", onConnect);
@@ -19436,8 +19436,8 @@ var init_lib = __esm({
       }
       async close() {
         await super.close();
-        await new Promise((resolve13) => {
-          this.server.close(() => resolve13());
+        await new Promise((resolve14) => {
+          this.server.close(() => resolve14());
         });
       }
     };
@@ -20091,8 +20091,8 @@ var init_lib = __esm({
     Connection2 = class {
       constructor(_iceControlling, options) {
         this._iceControlling = _iceControlling;
-        this.closedSignal = new Promise((resolve13) => {
-          this.signalClosed = resolve13;
+        this.closedSignal = new Promise((resolve14) => {
+          this.signalClosed = resolve14;
         });
         this.options = {
           ...defaultOptions,
@@ -21058,8 +21058,8 @@ var init_lib = __esm({
               serverReflexiveCandidate(protocol, stunServer).catch(
                 () => void 0
               ),
-              new Promise((resolve13) => {
-                timer2 = setTimeout(() => resolve13(void 0), timeout * 1e3);
+              new Promise((resolve14) => {
+                timer2 = setTimeout(() => resolve14(void 0), timeout * 1e3);
               })
             ]);
             clearTimeout(timer2);
@@ -21325,14 +21325,14 @@ var init_lib = __esm({
         return this.consentFresh;
       }
       abortableDelay(ms, signal) {
-        return new Promise((resolve13, reject) => {
+        return new Promise((resolve14, reject) => {
           if (signal.aborted) {
             reject(new DOMException("The operation was aborted", "AbortError"));
             return;
           }
           const timer2 = setTimeout(() => {
             signal.removeEventListener("abort", onAbort);
-            resolve13();
+            resolve14();
           }, ms);
           const onAbort = () => {
             clearTimeout(timer2);
@@ -23359,8 +23359,8 @@ var init_lib = __esm({
           this.outboundStreamSeq[streamId] = uint16Add(streamSeqNum, 1);
         }
         const lastChunk = chunks[chunks.length - 1];
-        const sent = lastChunk && !this.isStopped ? new Promise((resolve13) => {
-          this.sendWaiters.push({ chunk: lastChunk, resolve: resolve13 });
+        const sent = lastChunk && !this.isStopped ? new Promise((resolve14) => {
+          this.sendWaiters.push({ chunk: lastChunk, resolve: resolve14 });
         }) : void 0;
         await this.transmit();
         await sent;
@@ -26726,20 +26726,20 @@ var init_lib = __esm({
         return;
       }
       get string() {
-        const lines = [`v=${this.version}`, `o=${this.origin}`, `s=${this.name}`];
+        const lines2 = [`v=${this.version}`, `o=${this.origin}`, `s=${this.name}`];
         if (this.host) {
-          lines.push(`c=${ipAddressToSdp(this.host)}`);
+          lines2.push(`c=${ipAddressToSdp(this.host)}`);
         }
-        lines.push(`t=${this.time}`);
-        this.group.forEach((group) => lines.push(`a=group:${group.str}`));
+        lines2.push(`t=${this.time}`);
+        this.group.forEach((group) => lines2.push(`a=group:${group.str}`));
         if (this.extMapAllowMixed) {
-          lines.push(`a=extmap-allow-mixed`);
+          lines2.push(`a=extmap-allow-mixed`);
         }
         this.msidSemantic.forEach(
-          (group) => lines.push(`a=msid-semantic:${group.str}`)
+          (group) => lines2.push(`a=msid-semantic:${group.str}`)
         );
         const media = this.media.map((m) => m.toString()).join("");
-        const sdp = lines.join("\r\n") + "\r\n" + media;
+        const sdp = lines2.join("\r\n") + "\r\n" + media;
         return sdp;
       }
       toJSON() {
@@ -26800,90 +26800,90 @@ var init_lib = __esm({
         this.msids = value ? [value] : [];
       }
       toString() {
-        const lines = [];
-        lines.push(
+        const lines2 = [];
+        lines2.push(
           `m=${this.kind} ${this.port} ${this.profile} ${this.fmt.map((v) => v.toString()).join(" ")}`
         );
         if (this.host) {
-          lines.push(`c=${ipAddressToSdp(this.host)}`);
+          lines2.push(`c=${ipAddressToSdp(this.host)}`);
         }
         this.iceCandidates.forEach((candidate) => {
-          lines.push(`a=candidate:${candidateToSdp(candidate)}`);
+          lines2.push(`a=candidate:${candidateToSdp(candidate)}`);
         });
         if (this.iceCandidatesComplete) {
-          lines.push("a=end-of-candidates");
+          lines2.push("a=end-of-candidates");
         }
         if (this.iceParams?.usernameFragment) {
-          lines.push(`a=ice-ufrag:${this.iceParams.usernameFragment}`);
+          lines2.push(`a=ice-ufrag:${this.iceParams.usernameFragment}`);
         }
         if (this.iceParams?.password) {
-          lines.push(`a=ice-pwd:${this.iceParams.password}`);
+          lines2.push(`a=ice-pwd:${this.iceParams.password}`);
         }
         if (this.iceParams?.iceLite) {
-          lines.push(`a=ice-lite`);
+          lines2.push(`a=ice-lite`);
         }
         if (this.iceOptions) {
-          lines.push(`a=ice-options:${this.iceOptions}`);
+          lines2.push(`a=ice-options:${this.iceOptions}`);
         }
         if (this.dtlsParams) {
           this.dtlsParams.fingerprints.forEach((fingerprint22) => {
-            lines.push(
+            lines2.push(
               `a=fingerprint:${fingerprint22.algorithm} ${fingerprint22.value}`
             );
           });
-          lines.push(`a=setup:${DTLS_ROLE_SETUP[this.dtlsParams.role]}`);
+          lines2.push(`a=setup:${DTLS_ROLE_SETUP[this.dtlsParams.role]}`);
         }
         if (this.direction) {
-          lines.push(`a=${this.direction}`);
+          lines2.push(`a=${this.direction}`);
         }
         if (this.rtp.muxId) {
-          lines.push(`a=mid:${this.rtp.muxId}`);
+          lines2.push(`a=mid:${this.rtp.muxId}`);
         }
-        this.msids.forEach((msid) => lines.push(`a=msid:${msid}`));
+        this.msids.forEach((msid) => lines2.push(`a=msid:${msid}`));
         if (this.rtcpPort && this.rtcpHost) {
-          lines.push(`a=rtcp:${this.rtcpPort} ${ipAddressToSdp(this.rtcpHost)}`);
+          lines2.push(`a=rtcp:${this.rtcpPort} ${ipAddressToSdp(this.rtcpHost)}`);
           if (this.rtcpMux) {
-            lines.push("a=rtcp-mux");
+            lines2.push("a=rtcp-mux");
           }
         }
         this.ssrcGroup.forEach((group) => {
-          lines.push(`a=ssrc-group:${group.str}`);
+          lines2.push(`a=ssrc-group:${group.str}`);
         });
         this.ssrc.forEach((ssrcInfo) => {
           SSRC_INFO_ATTRS.forEach((ssrcAttr) => {
             const ssrcValue = ssrcInfo[ssrcAttr];
             if (ssrcValue !== void 0) {
-              lines.push(`a=ssrc:${ssrcInfo.ssrc} ${ssrcAttr}:${ssrcValue}`);
+              lines2.push(`a=ssrc:${ssrcInfo.ssrc} ${ssrcAttr}:${ssrcValue}`);
             }
           });
         });
         this.rtp.codecs.forEach((codec2) => {
-          lines.push(`a=rtpmap:${codec2.payloadType} ${codec2.str}`);
+          lines2.push(`a=rtpmap:${codec2.payloadType} ${codec2.str}`);
           codec2.rtcpFeedback.forEach((feedback) => {
             let value = feedback.type;
             if (feedback.parameter) value += ` ${feedback.parameter}`;
-            lines.push(`a=rtcp-fb:${codec2.payloadType} ${value}`);
+            lines2.push(`a=rtcp-fb:${codec2.payloadType} ${value}`);
           });
           if (codec2.parameters) {
-            lines.push(`a=fmtp:${codec2.payloadType} ${codec2.parameters}`);
+            lines2.push(`a=fmtp:${codec2.payloadType} ${codec2.parameters}`);
           }
         });
         Object.keys(this.sctpMap).forEach((k) => {
           const v = this.sctpMap[Number(k)];
-          lines.push(`a=sctpmap:${k} ${v}`);
+          lines2.push(`a=sctpmap:${k} ${v}`);
         });
         if (this.sctpPort) {
-          lines.push(`a=sctp-port:${this.sctpPort}`);
+          lines2.push(`a=sctp-port:${this.sctpPort}`);
         }
         if (this.sctpCapabilities) {
-          lines.push(`a=max-message-size:${this.sctpCapabilities.maxMessageSize}`);
+          lines2.push(`a=max-message-size:${this.sctpCapabilities.maxMessageSize}`);
         }
         this.rtp.headerExtensions.forEach(
-          (extension3) => lines.push(`a=extmap:${extension3.id} ${extension3.uri}`)
+          (extension3) => lines2.push(`a=extmap:${extension3.id} ${extension3.uri}`)
         );
         if (this.simulcastParameters.length) {
           this.simulcastParameters.forEach((param) => {
-            lines.push(`a=rid:${param.rid} ${param.direction}`);
+            lines2.push(`a=rid:${param.rid} ${param.direction}`);
           });
           let line = `a=simulcast:`;
           const recv = this.simulcastParameters.filter(
@@ -26898,9 +26898,9 @@ var init_lib = __esm({
           if (send.length) {
             line += `send ${send.map((v) => v.rid).join(";")}`;
           }
-          lines.push(line);
+          lines2.push(line);
         }
-        return lines.join("\r\n") + "\r\n";
+        return lines2.join("\r\n") + "\r\n";
       }
     };
     GroupDescription = class {
@@ -29335,9 +29335,9 @@ var init_lib = __esm({
           this.settlePendingRtp(item);
         }
       }
-      enqueuePendingRtp(rtp, resolve13, reject) {
+      enqueuePendingRtp(rtp, resolve14, reject) {
         const packet = Buffer.isBuffer(rtp) ? RtpPacket.deSerialize(rtp) : rtp.clone();
-        this.pendingRtp.push({ packet, resolve: resolve13, reject });
+        this.pendingRtp.push({ packet, resolve: resolve14, reject });
         while (this.pendingRtp.length > this.pendingRtpMaxLength) {
           const dropped = this.pendingRtp.shift();
           if (dropped) {
@@ -29540,8 +29540,8 @@ var init_lib = __esm({
           await this.dispatchRtp(rtp);
           return;
         }
-        await new Promise((resolve13, reject) => {
-          this.enqueuePendingRtp(rtp, resolve13, reject);
+        await new Promise((resolve14, reject) => {
+          this.enqueuePendingRtp(rtp, resolve14, reject);
           void this.drainPendingRtp();
         });
       }
@@ -31851,7 +31851,7 @@ var init_lib = __esm({
       async close() {
         if (this.sctpTransport) {
           await this.sctpTransport.stop();
-          await new Promise((resolve13) => setImmediate(resolve13));
+          await new Promise((resolve14) => setImmediate(resolve14));
         }
         this.onDataChannel.allUnsubscribe();
       }
@@ -33818,11 +33818,11 @@ var init_lib = __esm({
         const previous = this.descriptionTail;
         let releaseDone;
         let releaseApplied;
-        const done = new Promise((resolve13) => {
-          releaseDone = resolve13;
+        const done = new Promise((resolve14) => {
+          releaseDone = resolve14;
         });
-        const applied = new Promise((resolve13) => {
-          releaseApplied = resolve13;
+        const applied = new Promise((resolve14) => {
+          releaseApplied = resolve14;
         });
         this.descriptionTail = afterApplied ? {
           done: Promise.all([previous.done, done]).then(() => void 0),
@@ -34394,7 +34394,7 @@ var init_lib = __esm({
             this.negotiationNeed.discardPendingOffer();
             this.negotiationNeed.recheck = true;
             this.setSignalingState("stable");
-            await new Promise((resolve13) => setImmediate(resolve13));
+            await new Promise((resolve14) => setImmediate(resolve14));
             this.assertOpenAfterYield();
           }
           if (remoteSdp.type === "offer" && this.signalingState === "have-remote-offer") {
@@ -41443,11 +41443,11 @@ var require_dijkstra = __commonJS({
         var predecessors = {};
         var costs = {};
         costs[s] = 0;
-        var open9 = dijkstra.PriorityQueue.make();
-        open9.push(s, 0);
+        var open10 = dijkstra.PriorityQueue.make();
+        open10.push(s, 0);
         var closest, u, v, cost_of_s_to_u, adjacent_nodes, cost_of_e, cost_of_s_to_u_plus_cost_of_e, cost_of_s_to_v, first_visit;
-        while (!open9.empty()) {
-          closest = open9.pop();
+        while (!open10.empty()) {
+          closest = open10.pop();
           u = closest.value;
           cost_of_s_to_u = closest.cost;
           adjacent_nodes = graph[u] || {};
@@ -41459,7 +41459,7 @@ var require_dijkstra = __commonJS({
               first_visit = typeof costs[v] === "undefined";
               if (first_visit || cost_of_s_to_v > cost_of_s_to_u_plus_cost_of_e) {
                 costs[v] = cost_of_s_to_u_plus_cost_of_e;
-                open9.push(v, cost_of_s_to_u_plus_cost_of_e);
+                open10.push(v, cost_of_s_to_u_plus_cost_of_e);
                 predecessors[v] = u;
               }
             }
@@ -44546,10 +44546,10 @@ var require_browser = __commonJS({
           text = canvas;
           canvas = void 0;
         }
-        return new Promise(function(resolve13, reject) {
+        return new Promise(function(resolve14, reject) {
           try {
             const data2 = QRCode.create(text, opts);
-            resolve13(renderFunc(data2, canvas, opts));
+            resolve14(renderFunc(data2, canvas, opts));
           } catch (e) {
             reject(e);
           }
@@ -44630,11 +44630,11 @@ var require_server = __commonJS({
     }
     function render(renderFunc, text, params) {
       if (!params.cb) {
-        return new Promise(function(resolve13, reject) {
+        return new Promise(function(resolve14, reject) {
           try {
             const data2 = QRCode.create(text, params.opts);
             return renderFunc(data2, params.opts, function(err5, data3) {
-              return err5 ? reject(err5) : resolve13(data3);
+              return err5 ? reject(err5) : resolve14(data3);
             });
           } catch (e) {
             reject(e);
@@ -46442,14 +46442,14 @@ function toDotPath(_path) {
   return segs.join("");
 }
 function prettifyError(error62) {
-  const lines = [];
+  const lines2 = [];
   const issues = [...error62.issues].sort((a, b) => (a.path ?? []).length - (b.path ?? []).length);
   for (const issue2 of issues) {
-    lines.push(`\u2716 ${issue2.message}`);
+    lines2.push(`\u2716 ${issue2.message}`);
     if (issue2.path?.length)
-      lines.push(`  \u2192 at ${toDotPath(issue2.path)}`);
+      lines2.push(`  \u2192 at ${toDotPath(issue2.path)}`);
   }
-  return lines.join("\n");
+  return lines2.join("\n");
 }
 
 // node_modules/zod/v4/core/parse.js
@@ -47284,9 +47284,9 @@ var Doc = class {
       return;
     }
     const content = arg;
-    const lines = content.split("\n").filter((x) => x);
-    const minIndent = Math.min(...lines.map((x) => x.length - x.trimStart().length));
-    const dedented = lines.map((x) => x.slice(minIndent)).map((x) => " ".repeat(this.indent * 2) + x);
+    const lines2 = content.split("\n").filter((x) => x);
+    const minIndent = Math.min(...lines2.map((x) => x.length - x.trimStart().length));
+    const dedented = lines2.map((x) => x.slice(minIndent)).map((x) => " ".repeat(this.indent * 2) + x);
     for (const line of dedented) {
       this.content.push(line);
     }
@@ -49769,7 +49769,7 @@ var recursive = /* @__PURE__ */ new WeakMap();
 var NONE = 0;
 var ASSUMED = 1;
 var PROVEN = 2;
-function isRecursive(inst, stack, resolve13) {
+function isRecursive(inst, stack, resolve14) {
   const cached2 = recursive.get(inst);
   if (cached2 !== void 0)
     return cached2 ? PROVEN : NONE;
@@ -49779,7 +49779,7 @@ function isRecursive(inst, stack, resolve13) {
   let result = NONE;
   const check2 = (child) => {
     if (result !== PROVEN && child?._zod) {
-      const answer = isRecursive(child, stack, resolve13);
+      const answer = isRecursive(child, stack, resolve14);
       if (answer > result)
         result = answer;
     }
@@ -49790,7 +49790,7 @@ function isRecursive(inst, stack, resolve13) {
       const desc = Object.getOwnPropertyDescriptor(sh, key);
       if (spread && !desc.enumerable)
         continue;
-      const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack, resolve13) : NONE;
+      const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack, resolve14) : NONE;
       if (child > answer)
         answer = child;
     }
@@ -49854,7 +49854,7 @@ function isRecursive(inst, stack, resolve13) {
       break;
     // `$ZodLazy` caches its inner on the def, so a resolved edge is followed exactly
     case "lazy": {
-      const inner = def._cachedInner ?? (resolve13 ? inst._zod.innerType : void 0);
+      const inner = def._cachedInner ?? (resolve14 ? inst._zod.innerType : void 0);
       merge3(inner ? isRecursive(inner, stack, false) : ASSUMED);
       break;
     }
@@ -66650,8 +66650,8 @@ function toRawHeaders(headers) {
 
 // packages/plugin/src/hostc/streams.ts
 var MAX_LOCAL_QUEUE_BYTES = 32 * 1024 * 1024;
-function createStream(context, id7, open9) {
-  return open9.websocket ? new WebSocketStream(context, id7, open9) : new HttpStream(context, id7, open9);
+function createStream(context, id7, open10) {
+  return open10.websocket ? new WebSocketStream(context, id7, open10) : new HttpStream(context, id7, open10);
 }
 var HttpStream = class {
   context;
@@ -66667,11 +66667,11 @@ var HttpStream = class {
   window;
   requestEnded = false;
   finished = false;
-  constructor(context, id7, open9) {
+  constructor(context, id7, open10) {
     this.context = context;
     this.id = id7;
-    this.open = open9;
-    this.receiveCredit = open9.body ? STREAM_WINDOW_BYTES : 0;
+    this.open = open10;
+    this.receiveCredit = open10.body ? STREAM_WINDOW_BYTES : 0;
     this.window = new GrowingWindow(context.windowBudget);
   }
   start() {
@@ -66785,8 +66785,8 @@ var HttpStream = class {
         for (let offset2 = 0; offset2 < chunk.byteLength; offset2 += MAX_CHUNK_BYTES) {
           const part = chunk.subarray(offset2, offset2 + MAX_CHUNK_BYTES);
           while (!this.finished && this.sendCredit < part.byteLength) {
-            await new Promise((resolve13) => {
-              this.wakeSender = resolve13;
+            await new Promise((resolve14) => {
+              this.wakeSender = resolve14;
             });
           }
           if (this.finished) {
@@ -66835,10 +66835,10 @@ var WebSocketStream = class {
   ended = false;
   /** Messages from the local server not yet written to the tunnel. */
   unflushed = 0;
-  constructor(context, id7, open9) {
+  constructor(context, id7, open10) {
     this.context = context;
     this.id = id7;
-    this.open = open9;
+    this.open = open10;
   }
   start() {
     const { target: target3, publicOrigin, send } = this.context;
@@ -66992,7 +66992,7 @@ var Connection = class _Connection {
   pongTimeout;
   closing = false;
   static open(options, signal) {
-    return new Promise((resolve13, reject) => {
+    return new Promise((resolve14, reject) => {
       signal?.throwIfAborted();
       const socket = new import_websocket.default(options.tunnel.connectUrl, {
         headers: { authorization: `Bearer ${options.tunnel.token}`, ...PROTOCOL_HEADERS },
@@ -67015,7 +67015,7 @@ var Connection = class _Connection {
       socket.once("open", () => {
         removeAbort();
         socket.removeAllListeners("error");
-        resolve13(new _Connection(socket, options));
+        resolve14(new _Connection(socket, options));
       });
     });
   }
@@ -67023,8 +67023,8 @@ var Connection = class _Connection {
     this.socket = socket;
     this.options = options;
     let resolveClosed;
-    this.closed = new Promise((resolve13) => {
-      resolveClosed = resolve13;
+    this.closed = new Promise((resolve14) => {
+      resolveClosed = resolve14;
     });
     socket.on("message", (data2, isBinary2) => {
       if (this.closing || this.socket.readyState !== import_websocket.default.OPEN) {
@@ -74761,14 +74761,14 @@ function withDefaultCredentialMigrationGate(home, operation) {
 }
 async function assertRefreshQueueIdle(directory) {
   const lock = join(directory, "server-credentials.json.refresh-lock");
-  const marker = await readQueueMarker(lock);
-  if (marker === void 0) {
+  const marker2 = await readQueueMarker(lock);
+  if (marker2 === void 0) {
     if ((await readdir(directory)).some((name2) => name2.startsWith(`${basename(lock)}.holder-`) && !name2.endsWith(".tmp"))) {
       throw new ServerCredentialsBusyError();
     }
     return;
   }
-  if (marker !== SERVER_CREDENTIALS_QUEUE_MARKER) throw new ServerCredentialsBusyError();
+  if (marker2 !== SERVER_CREDENTIALS_QUEUE_MARKER) throw new ServerCredentialsBusyError();
   if ((await participants(lock)).length > 0) throw new ServerCredentialsBusyError();
 }
 async function withQueueLock(lock, operation) {
@@ -74789,7 +74789,7 @@ async function withQueueLock(lock, operation) {
       const preceding = entries.some((entry2) => entry2.id !== id7 && (entry2.ticket === void 0 || entry2.ticket < ticket || entry2.ticket === ticket && entry2.id < id7));
       if (!preceding) break;
       if (Date.now() >= deadline) throw new ServerCredentialsBusyError();
-      await new Promise((resolve13) => setTimeout(resolve13, 50));
+      await new Promise((resolve14) => setTimeout(resolve14, 50));
     }
     return await operation();
   } finally {
@@ -74830,7 +74830,7 @@ async function ensureQueueMarker(lock, deadline) {
       if (!await isLockContention(error62, lock)) throw error62;
       if (await readQueueMarker(lock) === SERVER_CREDENTIALS_QUEUE_MARKER) return;
       if (Date.now() >= deadline) throw new ServerCredentialsBusyError();
-      await new Promise((resolve13) => setTimeout(resolve13, 50));
+      await new Promise((resolve14) => setTimeout(resolve14, 50));
     }
   }
 }
@@ -75512,8 +75512,8 @@ function validateVolatileSchema(schema, path = [], blocked = false, seen = /* @_
   if (schema.inner && (schema.type !== "lazy" || schema.inner[kSchema])) validateVolatileSchema(schema.inner, [...path, "*"], true, seen);
   if (schema.list) for (let index = 0; index < schema.list.length; index++) validateVolatileSchema(schema.list[index], [...path, String(index)], true, seen);
 }
-Schema.extend = function extend2(type, resolve13) {
-  resolvers[type] = resolve13;
+Schema.extend = function extend2(type, resolve14) {
+  resolvers[type] = resolve14;
 };
 Schema.resolve = function resolve(data2, schema, options = {}, strict = false) {
   if (!schema) return [data2];
@@ -76360,11 +76360,11 @@ function createPluginRouteDispatcher(readConnection, readPort, peer) {
   };
 }
 function withSignal(pending, signal) {
-  return new Promise((resolve13, reject) => {
+  return new Promise((resolve14, reject) => {
     const onAbort = () => reject(signal.reason);
     signal.addEventListener("abort", onAbort, { once: true });
     if (signal.aborted) onAbort();
-    void pending.then(resolve13, reject).finally(() => signal.removeEventListener("abort", onAbort));
+    void pending.then(resolve14, reject).finally(() => signal.removeEventListener("abort", onAbort));
   });
 }
 
@@ -76903,7 +76903,7 @@ function parseIpv6(value) {
 }
 
 // packages/plugin/src/version.ts
-var PLUGIN_VERSION = "0.6.12-go.11";
+var PLUGIN_VERSION = "0.6.12-go.12";
 
 // packages/plugin/src/server-api.ts
 var TERMINAL_CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/u;
@@ -78043,8 +78043,8 @@ async function waitForCheck(connector, signal) {
   let timer2;
   let onAbort;
   try {
-    return await Promise.race([connector.closed, new Promise((resolve13) => {
-      onAbort = () => resolve13(void 0);
+    return await Promise.race([connector.closed, new Promise((resolve14) => {
+      onAbort = () => resolve14(void 0);
       signal.addEventListener("abort", onAbort, { once: true });
       timer2 = setTimeout(onAbort, 12e4);
       timer2.unref();
@@ -78078,7 +78078,7 @@ async function waitForRelayCapacity(socket, options = {}) {
   const maxWaitMs = options.maxWaitMs ?? DEFAULT_RELAY_MAX_WAIT_MS;
   const pollIntervalMs = options.pollIntervalMs ?? DEFAULT_RELAY_POLL_INTERVAL_MS;
   const now = options.now ?? Date.now;
-  const sleep3 = options.sleep ?? ((ms) => new Promise((resolve13) => setTimeout(resolve13, ms)));
+  const sleep3 = options.sleep ?? ((ms) => new Promise((resolve14) => setTimeout(resolve14, ms)));
   const started = now();
   let lastProgressAt = started;
   let lowestBuffered = socket.bufferedAmount ?? 0;
@@ -78149,7 +78149,7 @@ var RelaySendPacer = class {
       if (this.customSleep !== void 0) {
         await this.customSleep(waitMs);
       } else {
-        await new Promise((resolve13) => {
+        await new Promise((resolve14) => {
           let settled = false;
           const finish = () => {
             if (settled)
@@ -78157,7 +78157,7 @@ var RelaySendPacer = class {
             settled = true;
             clearTimeout(timer2);
             this.waiters.delete(finish);
-            resolve13();
+            resolve14();
           };
           const timer2 = setTimeout(finish, waitMs);
           timer2.unref?.();
@@ -78179,7 +78179,7 @@ async function* paceRelayFragments(frames, isRelay) {
     if (index + 1 < frames.length && isRelay()) {
       const delay2 = frame.byteLength / bytesPerMs - (performance.now() - started);
       if (delay2 > 0)
-        await new Promise((resolve13) => setTimeout(resolve13, Math.ceil(delay2)));
+        await new Promise((resolve14) => setTimeout(resolve14, Math.ceil(delay2)));
     }
   }
 }
@@ -78683,8 +78683,8 @@ var RtcDataChannelTransport = class {
     if (this.connectPromise !== void 0)
       return this.connectPromise;
     this.armAbort(signal);
-    this.connectPromise = new Promise((resolve13, reject) => {
-      this.openResolve = resolve13;
+    this.connectPromise = new Promise((resolve14, reject) => {
+      this.openResolve = resolve14;
       this.openReject = reject;
       this.negotiateTimer = setTimeout(() => {
         void this.failOpenAfterStats(new RtcConnectError("RTC_CONNECT_TIMEOUT", `WebRTC negotiation timed out after ${this.negotiateTimeoutMs}ms.`));
@@ -78976,10 +78976,10 @@ var RtcDataChannelTransport = class {
           return;
         }
         this.opened = true;
-        const resolve13 = this.openResolve;
+        const resolve14 = this.openResolve;
         this.openResolve = void 0;
         this.openReject = void 0;
-        resolve13?.();
+        resolve14?.();
       });
     };
     channel.onopen = markChannelOpen;
@@ -79092,7 +79092,7 @@ var RtcDataChannelTransport = class {
       return Promise.reject(new RtcConnectError("RTC_SEND_ABORTED", "WebRTC send was aborted."));
     if (this.closed)
       return Promise.reject(new Error("WebRTC data channel is not open."));
-    return new Promise((resolve13, reject) => {
+    return new Promise((resolve14, reject) => {
       const onAbort = () => {
         const index = this.sendWaiters.indexOf(waiter);
         if (index >= 0)
@@ -79101,7 +79101,7 @@ var RtcDataChannelTransport = class {
         reject(new RtcConnectError("RTC_SEND_ABORTED", "WebRTC send was aborted."));
       };
       const waiter = {
-        resolve: resolve13,
+        resolve: resolve14,
         reject,
         cleanup: () => signal?.removeEventListener("abort", onAbort)
       };
@@ -79126,7 +79126,7 @@ var RtcDataChannelTransport = class {
     }
   }
   waitForSendCapacity(channel, signal) {
-    return new Promise((resolve13, reject) => {
+    return new Promise((resolve14, reject) => {
       const startedAt = Date.now();
       let lastProgressAt = startedAt;
       let lowestBuffered = bufferedBytes(channel);
@@ -79150,7 +79150,7 @@ var RtcDataChannelTransport = class {
         if (error62 !== void 0)
           reject(error62);
         else
-          resolve13();
+          resolve14();
       };
       const onAbort = () => {
         finish(new RtcConnectError("RTC_SEND_ABORTED", "WebRTC send was aborted."));
@@ -79235,9 +79235,9 @@ var RtcDataChannelTransport = class {
     this.lastBufferedAmount = 0;
   }
   async refreshStatsDiagnostics(onGlobalIpv6Pair) {
-    const stats = [...await new Promise((resolve13, reject) => {
+    const stats = [...await new Promise((resolve14, reject) => {
       const timer2 = setTimeout(() => reject(new Error("WebRTC statistics timed out.")), 250);
-      Promise.resolve().then(() => this.pc.getStats()).then(resolve13, reject).finally(() => clearTimeout(timer2));
+      Promise.resolve().then(() => this.pc.getStats()).then(resolve14, reject).finally(() => clearTimeout(timer2));
     })];
     if (this.closed)
       return {};
@@ -79552,7 +79552,7 @@ function bufferedBytes(channel) {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
 }
 function sleep2(ms) {
-  return new Promise((resolve13) => setTimeout(resolve13, ms));
+  return new Promise((resolve14) => setTimeout(resolve14, ms));
 }
 
 // packages/p2p/dist/direct-preferred-race.js
@@ -79575,8 +79575,8 @@ var DirectPreferredRace = class {
   constructor(signal, windowMs = 3e3, deadlineMs = 12e3, deferWindow = false) {
     this.signal = signal;
     this.windowMs = windowMs;
-    this.result = new Promise((resolve13, reject) => {
-      this.resolve = resolve13;
+    this.result = new Promise((resolve14, reject) => {
+      this.resolve = resolve14;
       this.reject = reject;
     });
     this.deadlineAt = Date.now() + deadlineMs;
@@ -79936,8 +79936,8 @@ var AdaptiveTransport = class extends BaseTransport {
     this.socket = new WebSocket(this.url);
     this.controlFrameLimits = {};
     this.socket.binaryType = "arraybuffer";
-    await new Promise((resolve13, reject) => {
-      this.readyResolve = resolve13;
+    await new Promise((resolve14, reject) => {
+      this.readyResolve = resolve14;
       this.readyReject = reject;
       const onAbort = () => this.failConnection(new Error("Adaptive connection was aborted"));
       this.options.signal?.addEventListener("abort", onAbort, { once: true });
@@ -80498,7 +80498,7 @@ var AdaptiveTransport = class extends BaseTransport {
   async fetchIceServers(connectionId, signal) {
     if (this.options.fetchIceServers === void 0)
       return [];
-    return new Promise((resolve13, reject) => {
+    return new Promise((resolve14, reject) => {
       const request2 = new AbortController();
       let settled = false;
       const finish = (error62, servers = []) => {
@@ -80510,7 +80510,7 @@ var AdaptiveTransport = class extends BaseTransport {
         if (error62)
           reject(error62);
         else
-          resolve13(servers);
+          resolve14(servers);
       };
       const onAbort = () => {
         finish(new Error("ICE configuration request was aborted"));
@@ -80560,7 +80560,7 @@ var AdaptiveTransport = class extends BaseTransport {
     const socket = new WebSocket(assignment.relayEndpoint);
     socket.binaryType = "arraybuffer";
     this.dataSocket = socket;
-    await new Promise((resolve13, reject) => {
+    await new Promise((resolve14, reject) => {
       const clearTimer = () => {
         if (this.dataSocketTimer !== void 0)
           clearTimeout(this.dataSocketTimer);
@@ -80597,7 +80597,7 @@ var AdaptiveTransport = class extends BaseTransport {
             }
             clearTimer();
             this.dataReady = true;
-            resolve13();
+            resolve14();
             return;
           }
           void this.handleDataSocketFrame(socket, data2.type, data2.payload).catch((error62) => {
@@ -80845,8 +80845,8 @@ var SerialSend = class {
     }
     this.bytes += safeBytes;
     this.count += 1;
-    return await new Promise((resolve13, reject) => {
-      const item = { bytes: safeBytes, send, resolve: resolve13, reject };
+    return await new Promise((resolve14, reject) => {
+      const item = { bytes: safeBytes, send, resolve: resolve14, reject };
       if (priority === "high")
         this.highQueue.push(item);
       else
@@ -81057,7 +81057,7 @@ function shortId(value) {
 }
 async function waitForCodexFrames(stream, signal) {
   if (signal?.aborted) throw new ClientModeError("RPC_ABORTED", "The Codex event poll was cancelled.");
-  await new Promise((resolve13, reject) => {
+  await new Promise((resolve14, reject) => {
     const previousWake = stream.wake;
     const timer2 = setTimeout(done, 25e3);
     const onAbort = () => {
@@ -81071,7 +81071,7 @@ async function waitForCodexFrames(stream, signal) {
     }
     function done() {
       cleanup();
-      resolve13();
+      resolve14();
     }
     stream.wake = () => {
       previousWake();
@@ -83237,13 +83237,13 @@ var RemoteClientCore = class {
     }
     const timeoutMs = typeof options === "number" ? options : callTimeoutMs(this.timeoutMs, options);
     const request2 = createRpcRequest(method, params);
-    const result = new Promise((resolve13, reject) => {
+    const result = new Promise((resolve14, reject) => {
       const timer2 = setTimeout(() => {
         this.rejectPending(request2.id, new RemoteClientError("RPC_TIMEOUT", `RPC ${method} timed out after ${timeoutMs}ms`));
       }, timeoutMs);
       const pending = {
         method,
-        resolve: resolve13,
+        resolve: resolve14,
         reject,
         timer: timer2
       };
@@ -83422,13 +83422,13 @@ function jpegDimensions(data2, maxBytes2 = AGY_MAX_IMAGE_BYTES) {
     do {
       offset2++;
     } while (offset2 < size2 && byte(offset2) === 255);
-    const marker = byte(offset2++);
-    if (marker === 217 || marker === 218) return void 0;
-    if (marker === 1 || marker >= 208 && marker <= 215) continue;
+    const marker2 = byte(offset2++);
+    if (marker2 === 217 || marker2 === 218) return void 0;
+    if (marker2 === 1 || marker2 >= 208 && marker2 <= 215) continue;
     if (offset2 + 2 > size2) return void 0;
     const length = uint16(offset2);
     if (length < 2 || offset2 + length > size2) return void 0;
-    if ([192, 193, 194, 195, 197, 198, 199, 201, 202, 203, 205, 206, 207].includes(marker)) {
+    if ([192, 193, 194, 195, 197, 198, 199, 201, 202, 203, 205, 206, 207].includes(marker2)) {
       return length >= 8 ? { width: uint16(offset2 + 5), height: uint16(offset2 + 3) } : void 0;
     }
     offset2 += length;
@@ -83734,7 +83734,7 @@ function attachSharedInFlight(entry2, signal) {
     return Promise.reject(signal.reason ?? new DOMException("The operation was aborted.", "AbortError"));
   }
   entry2.waiters += 1;
-  return new Promise((resolve13, reject) => {
+  return new Promise((resolve14, reject) => {
     let finished = false;
     const onAbort = () => {
       if (finished) return;
@@ -83751,7 +83751,7 @@ function attachSharedInFlight(entry2, signal) {
         if (finished) return;
         finished = true;
         signal?.removeEventListener("abort", onAbort);
-        resolve13(cloneStructured(value));
+        resolve14(cloneStructured(value));
       },
       (error62) => {
         if (finished) return;
@@ -84987,7 +84987,7 @@ var AsyncValueQueue = class {
         continue;
       }
       if (this.closed) return;
-      const next = await new Promise((resolve13) => this.waiters.push(resolve13));
+      const next = await new Promise((resolve14) => this.waiters.push(resolve14));
       if (next.done) return;
       yield next.value;
     }
@@ -85082,8 +85082,8 @@ function extractText(update) {
 }
 function summarizeQuestions(params) {
   if (!Array.isArray(params.questions)) return void 0;
-  const lines = params.questions.map((question) => isRecord6(question) ? string4(question.prompt) : void 0).filter((line) => line !== void 0);
-  return lines.length === 0 ? void 0 : lines.join("\n");
+  const lines2 = params.questions.map((question) => isRecord6(question) ? string4(question.prompt) : void 0).filter((line) => line !== void 0);
+  return lines2.length === 0 ? void 0 : lines2.join("\n");
 }
 function sessionIdFromAddress(address2) {
   if (typeof address2.sessionId === "string" && address2.sessionId.length > 0) return address2.sessionId;
@@ -87744,11 +87744,11 @@ var AcpSessionTitles = class {
   }
 };
 function waitForTitle(delay2, signal) {
-  return new Promise((resolve13) => {
+  return new Promise((resolve14) => {
     const finish = () => {
       clearTimeout(timer2);
       signal.removeEventListener("abort", finish);
-      resolve13();
+      resolve14();
     };
     const timer2 = setTimeout(finish, delay2);
     signal.addEventListener("abort", finish, { once: true });
@@ -88880,7 +88880,7 @@ var ClientSecureTransport = class {
   }
 };
 async function waitForResponder(inner, noise, signal) {
-  await new Promise((resolve13, reject) => {
+  await new Promise((resolve14, reject) => {
     let settled = false;
     let unsubscribe = () => {
     };
@@ -88895,7 +88895,7 @@ async function waitForResponder(inner, noise, signal) {
       unsubscribe();
       unsubscribeClose();
       signal.removeEventListener("abort", onAbort);
-      if (error62 === void 0) resolve13();
+      if (error62 === void 0) resolve14();
       else reject(error62);
     };
     unsubscribe = inner.onHandshake((step, data2) => {
@@ -89228,11 +89228,11 @@ var ClientReconnect = class {
   async run(connect4, pending) {
     while (!pending.signal.aborted) {
       const delay2 = Math.random() * this.config.maxDelayMs;
-      await new Promise((resolve13) => {
+      await new Promise((resolve14) => {
         const finish = () => {
           clearTimeout(timer2);
           pending.signal.removeEventListener("abort", finish);
-          resolve13();
+          resolve14();
         };
         const timer2 = setTimeout(finish, delay2);
         pending.signal.addEventListener("abort", finish, { once: true });
@@ -89533,7 +89533,7 @@ var LoopbackHost = class {
         const response = handle.response;
         let chunk = response.read(Math.min(response.readableLength || LOOPBACK_CHUNK_BYTES, LOOPBACK_CHUNK_BYTES));
         if (chunk === null && !response.readableEnded && !response.destroyed) {
-          await new Promise((resolve13, reject) => {
+          await new Promise((resolve14, reject) => {
             const timer2 = setTimeout(() => finish(new Error("timeout")), 2e4);
             const ready = () => finish();
             const fail6 = () => finish(new Error("closed"));
@@ -89543,7 +89543,7 @@ var LoopbackHost = class {
               response.off("end", ready);
               response.off("close", ready);
               response.off("error", fail6);
-              error62 === void 0 ? resolve13() : reject(error62);
+              error62 === void 0 ? resolve14() : reject(error62);
             };
             response.once("readable", ready);
             response.once("end", ready);
@@ -89574,22 +89574,22 @@ var LoopbackHost = class {
           this.close(value.id);
           throw new RpcError("RATE_LIMITED", "Preview WebSocket buffer exceeded its limit.");
         }
-        await new Promise((resolve13, reject) => handle.socket.send(data2, { binary: value.binary }, (error62) => error62 ? reject(new RpcError("LOOPBACK_CLOSED", "Preview socket closed.")) : resolve13()));
+        await new Promise((resolve14, reject) => handle.socket.send(data2, { binary: value.binary }, (error62) => error62 ? reject(new RpcError("LOOPBACK_CLOSED", "Preview socket closed.")) : resolve14()));
         return { sent: true };
       }
       if (value.op === "ws.read") {
         if (handle.reading) throw new RpcError("REQUEST_CONFLICT", "Only one preview read may be pending.");
         handle.reading = true;
         try {
-          if (handle.messages.length === 0 && !handle.closed) await new Promise((resolve13) => {
+          if (handle.messages.length === 0 && !handle.closed) await new Promise((resolve14) => {
             const timer2 = setTimeout(() => {
               handle.wake = void 0;
-              resolve13();
+              resolve14();
             }, 2e4);
             handle.wake = () => {
               clearTimeout(timer2);
               handle.wake = void 0;
-              resolve13();
+              resolve14();
             };
           });
           let bytes = 0;
@@ -89636,7 +89636,7 @@ var LoopbackHost = class {
   openHttp(value) {
     const body = value.body === void 0 ? void 0 : Buffer.from(value.body, "base64");
     if ((body?.length ?? 0) > LOOPBACK_MAX_BODY_BYTES) throw new Error("body limit");
-    return new Promise((resolve13, reject) => {
+    return new Promise((resolve14, reject) => {
       const headers = Object.fromEntries(cleanHeaders(value.headers));
       let handle;
       const request2 = httpRequest({
@@ -89655,7 +89655,7 @@ var LoopbackHost = class {
         handle.response = response;
         response.on("error", () => void 0);
         clearTimeout(timer2);
-        resolve13({ status: response.statusCode ?? 502, headers: cleanHeaders(headerPairs(response.headers)) });
+        resolve14({ status: response.statusCode ?? 502, headers: cleanHeaders(headerPairs(response.headers)) });
       });
       const timer2 = setTimeout(() => {
         request2.destroy();
@@ -89671,7 +89671,7 @@ var LoopbackHost = class {
     });
   }
   openWs(value) {
-    return new Promise((resolve13, reject) => {
+    return new Promise((resolve14, reject) => {
       const socket = new import_websocket.default(`ws://127.0.0.1:${value.port}${value.path}`, value.protocols, {
         headers: Object.fromEntries(cleanHeaders(value.headers)),
         followRedirects: false,
@@ -89681,7 +89681,7 @@ var LoopbackHost = class {
       });
       const handle = { kind: "ws", port: value.port, socket, messages: [], bytes: 0, reading: false, closed: false, touched: Date.now() };
       this.handles.set(value.id, handle);
-      socket.once("open", () => resolve13({ protocol: socket.protocol }));
+      socket.once("open", () => resolve14({ protocol: socket.protocol }));
       socket.on("message", (data2, binary) => {
         if (handle.closed) return;
         const message = { data: Buffer.from(data2).toString("base64"), binary };
@@ -89750,7 +89750,7 @@ var LoopbackPreview = class {
       for (const client of running.ws.clients) client.terminate();
       running.ws.close();
       running.server.closeAllConnections();
-      await new Promise((resolve13) => running.server.close(() => resolve13()));
+      await new Promise((resolve14) => running.server.close(() => resolve14()));
     }
     this.servers.clear();
   }
@@ -89837,12 +89837,12 @@ var LoopbackPreview = class {
         releaseIfUnattached();
       });
     });
-    await new Promise((resolve13, reject) => {
+    await new Promise((resolve14, reject) => {
       server.once("error", reject);
       server.listen(0, "127.0.0.1", () => {
         server.off("error", reject);
         server.on("error", () => void 0);
-        resolve13();
+        resolve14();
       });
     });
     const address2 = server.address();
@@ -89908,10 +89908,10 @@ var LoopbackPreview = class {
       while (!signal.aborted) {
         const chunk = await this.client.rpc("loopback.call", { op: "http.read", id: id7 }, signal);
         if (chunk.data !== "" && !res.write(Buffer.from(chunk.data, "base64"))) {
-          await new Promise((resolve13, reject) => {
+          await new Promise((resolve14, reject) => {
             const ready = () => {
               cleanup();
-              resolve13();
+              resolve14();
             };
             const closed = () => {
               cleanup();
@@ -89971,7 +89971,7 @@ var LoopbackPreview = class {
           const result = await this.client.rpc("loopback.call", { op: "ws.read", id: id7 }, signal);
           for (const message of result.messages) {
             if (socket.bufferedAmount > 1024 * 1024) throw new Error("slow preview");
-            await new Promise((resolve13, reject) => socket.send(Buffer.from(message.data, "base64"), { binary: message.binary }, (error62) => error62 ? reject(error62) : resolve13()));
+            await new Promise((resolve14, reject) => socket.send(Buffer.from(message.data, "base64"), { binary: message.binary }, (error62) => error62 ? reject(error62) : resolve14()));
           }
           if (result.closed) break;
         }
@@ -91337,13 +91337,13 @@ function jpegDimensions2(bytes) {
       offset2 += 1;
       continue;
     }
-    const marker = bytes[offset2 + 1];
+    const marker2 = bytes[offset2 + 1];
     offset2 += 2;
-    if (marker === 216 || marker === 217) continue;
+    if (marker2 === 216 || marker2 === 217) continue;
     if (offset2 + 2 > bytes.length) return void 0;
     const length = readUint16BE(bytes, offset2);
     if (length < 2 || offset2 + length > bytes.length) return void 0;
-    if (isJpegSof(marker) && length >= 7) {
+    if (isJpegSof(marker2) && length >= 7) {
       return positiveDimensions(readUint16BE(bytes, offset2 + 5), readUint16BE(bytes, offset2 + 3));
     }
     offset2 += length;
@@ -91409,8 +91409,8 @@ function readUint32BE(bytes, offset2) {
 function positiveDimensions(width, height) {
   return width > 0 && height > 0 ? { width, height } : void 0;
 }
-function isJpegSof(marker) {
-  return marker >= 192 && marker <= 195 || marker >= 197 && marker <= 199 || marker >= 201 && marker <= 203 || marker >= 205 && marker <= 207;
+function isJpegSof(marker2) {
+  return marker2 >= 192 && marker2 <= 195 || marker2 >= 197 && marker2 <= 199 || marker2 >= 201 && marker2 <= 203 || marker2 >= 205 && marker2 <= 207;
 }
 function stringFromBytes(bytes, start, end) {
   if (bytes.length < end) return "";
@@ -93685,13 +93685,13 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
 function awaitWithAbort(promise2, signal) {
   if (signal === void 0) return promise2;
   signal.throwIfAborted();
-  return new Promise((resolve13, reject) => {
+  return new Promise((resolve14, reject) => {
     const onAbort = () => reject(signal.reason);
     signal.addEventListener("abort", onAbort, { once: true });
     promise2.then(
       (value) => {
         signal.removeEventListener("abort", onAbort);
-        resolve13(value);
+        resolve14(value);
       },
       (error62) => {
         signal.removeEventListener("abort", onAbort);
@@ -94602,7 +94602,7 @@ var RemoteTypertGateway2 = class {
       if (signal.aborted) return;
       if (resyncRequired || isRecord10(error62) && error62.isDSHRemoteError === true) throw error62;
       if (this.deferStreamDisconnect) {
-        await new Promise((resolve13) => signal.addEventListener("abort", () => resolve13(), { once: true }));
+        await new Promise((resolve14) => signal.addEventListener("abort", () => resolve14(), { once: true }));
         return;
       }
       throw error62;
@@ -94616,7 +94616,7 @@ var RemoteTypertGateway2 = class {
     signal.throwIfAborted();
     yield snapshot2;
     if (this.deferStreamDisconnect && !signal.aborted) {
-      await new Promise((resolve13) => signal.addEventListener("abort", () => resolve13(), { once: true }));
+      await new Promise((resolve14) => signal.addEventListener("abort", () => resolve14(), { once: true }));
     }
   }
   async *iterate(streamId, endpoint, queue, unsubscribe, unsubscribeClose, signal, onAbort, lifetime2, transferSignal, disconnected, sessionId, fallbackSnapshot) {
@@ -94670,7 +94670,7 @@ var RemoteTypertGateway2 = class {
   async deferDisconnect(error62, disconnected, signal) {
     if (!this.deferStreamDisconnect || !disconnected || signal.aborted) return;
     if (isRecord10(error62) && error62.isDSHRemoteError === true) return;
-    await new Promise((resolve13) => signal.addEventListener("abort", () => resolve13(), { once: true }));
+    await new Promise((resolve14) => signal.addEventListener("abort", () => resolve14(), { once: true }));
   }
   async getWorkspaceFeatures(signal) {
     if (!this.workspaceFeatures) {
@@ -94823,7 +94823,7 @@ var AsyncValueQueue3 = class {
         if (this.error !== void 0) throw this.error;
         return;
       }
-      const next = await new Promise((resolve13) => this.waiters.push(resolve13));
+      const next = await new Promise((resolve14) => this.waiters.push(resolve14));
       if (next.done) {
         if (this.error !== void 0) throw this.error;
         return;
@@ -97092,8 +97092,8 @@ var Queue = class {
         this.bytes -= entry2.bytes;
         yield entry2.value;
       } else if (this.closed) break;
-      else await new Promise((resolve13) => {
-        this.wake = resolve13;
+      else await new Promise((resolve14) => {
+        this.wake = resolve14;
       });
     }
     if (this.error) throw this.error;
@@ -97166,8 +97166,8 @@ var TerminalCarrierCompat = class {
     const abort = () => entry2.control.abort();
     signal.addEventListener("abort", abort, { once: true });
     try {
-      await new Promise((resolve13, reject) => {
-        entry2.pending.set(sequence2, { resolve: resolve13, reject });
+      await new Promise((resolve14, reject) => {
+        entry2.pending.set(sequence2, { resolve: resolve14, reject });
         try {
           entry2.queue.push(value);
         } catch (error62) {
@@ -97204,8 +97204,8 @@ async function openRemoteTerminal(target3, payload, signal, uplink) {
     throw error62;
   }
   let startInput;
-  const ready = new Promise((resolve13) => {
-    startInput = resolve13;
+  const ready = new Promise((resolve14) => {
+    startInput = resolve14;
   });
   lifetime2.addEventListener("abort", startInput, { once: true });
   if (lifetime2.aborted) startInput();
@@ -97330,7 +97330,7 @@ var TypertGatewaySwitch = class {
         return { ok: false, error: this.failure(error62) };
       }
     }) : (endpoint, payload, signal) => this.localDispatch(endpoint, payload, signal, resolvePeer());
-    const open9 = this.localOpen === void 0 ? (async (endpoint, payload, signal) => {
+    const open10 = this.localOpen === void 0 ? (async (endpoint, payload, signal) => {
       if (this.localStream === void 0) throw new Error("The local Harness Gateway does not support Remote streams.");
       const peer = resolvePeer();
       return this.localStream({ ...requestFromCarrier(endpoint, payload, signal), ...peer === void 0 ? {} : { peer } });
@@ -97347,7 +97347,7 @@ var TypertGatewaySwitch = class {
         }
       },
       dispatch,
-      open: open9,
+      open: open10,
       failure: (error62) => this.failure(error62),
       supportsCarrier: this.localDispatch !== void 0 && this.localOpen !== void 0
     };
@@ -97374,12 +97374,12 @@ var TypertGatewaySwitch = class {
       };
     }
     if (this.originalOpen !== void 0) {
-      const open9 = this.originalOpen;
-      const rc1 = usesRc1Arity(open9);
+      const open10 = this.originalOpen;
+      const rc1 = usesRc1Arity(open10);
       this.runtime.openWireStream = (...callArgs) => {
         const endpoint = callArgs[0];
         if (this.remoteTarget === void 0 || isLocalOnlyEndpoint(endpoint)) {
-          return rc1 ? Reflect.apply(open9, this.runtime, callArgs) : open9.call(this.runtime, endpoint, callArgs[1], callArgs[2]);
+          return rc1 ? Reflect.apply(open10, this.runtime, callArgs) : open10.call(this.runtime, endpoint, callArgs[1], callArgs[2]);
         }
         const signal = rc1 ? callArgs[4] : callArgs[2];
         return this.openRemote(endpoint, callArgs[1], signal ?? new AbortController().signal, rc1 ? callArgs[2] : void 0);
@@ -97471,8 +97471,8 @@ function workspaceConnectionResult(endpoint, result) {
     ]
   };
 }
-function usesRc1Arity(open9) {
-  return open9.length >= 5;
+function usesRc1Arity(open10) {
+  return open10.length >= 5;
 }
 function endedUplink() {
   return {
@@ -97496,9 +97496,9 @@ function hasPeerSignal(peer) {
   return typeof signal === "object" && signal !== null && typeof signal.aborted === "boolean" && typeof signal.addEventListener === "function";
 }
 function createLocalOpen(gateway, runtime) {
-  const open9 = runtime.openWireStream;
-  if (open9 !== void 0) {
-    return usesRc1Arity(open9) ? (endpoint, payload, signal, uplink, peer) => !hasPeerSignal(peer) ? Promise.reject(missingPeerError(endpoint)) : open9.call(runtime, endpoint, payload, uplink ?? endedUplink(), peer, signal, linkControl(signal)) : (endpoint, payload, signal) => open9.call(runtime, endpoint, payload, signal);
+  const open10 = runtime.openWireStream;
+  if (open10 !== void 0) {
+    return usesRc1Arity(open10) ? (endpoint, payload, signal, uplink, peer) => !hasPeerSignal(peer) ? Promise.reject(missingPeerError(endpoint)) : open10.call(runtime, endpoint, payload, uplink ?? endedUplink(), peer, signal, linkControl(signal)) : (endpoint, payload, signal) => open10.call(runtime, endpoint, payload, signal);
   }
   const wire = gateway.wireStream;
   if (wire === void 0) return void 0;
@@ -97797,8 +97797,8 @@ var ExternalNativePeerConnection = class {
   request(method, payload) {
     if (this.closed) return Promise.reject(new Error("native rtc helper is closed"));
     const id7 = this.nextRequestId++;
-    const promise2 = new Promise((resolve13, reject) => {
-      this.pending.set(id7, { resolve: resolve13, reject });
+    const promise2 = new Promise((resolve14, reject) => {
+      this.pending.set(id7, { resolve: resolve14, reject });
     });
     this.write({ id: id7, method, payload });
     return promise2;
@@ -98854,10 +98854,10 @@ function wrapLocalCandidateFilterFactory(factory, options = {}) {
       const filterDescription = (description, emitDiagnostic) => {
         if (description.sdp === void 0 || description.sdp.length === 0) return description;
         const lineEnding = description.sdp.includes("\r\n") ? "\r\n" : "\n";
-        const lines = description.sdp.split(/\r?\n/);
+        const lines2 = description.sdp.split(/\r?\n/);
         let changed = false;
         const keptLines = [];
-        for (const line of lines) {
+        for (const line of lines2) {
           if (/^a=candidate:/i.test(line)) {
             const candidate = { candidate: line.slice(2) };
             const allowed = emitDiagnostic ? shouldAllow(candidate) : shouldAdvertiseFilteredLocalCandidate(candidate, blockedHostAddresses);
@@ -99037,10 +99037,10 @@ function parseRouteTarget(value) {
 async function detectRouteHostIpv4(target3, timeoutMs) {
   const socket = createSocket4("udp4");
   try {
-    return await new Promise((resolve13, reject) => {
+    return await new Promise((resolve14, reject) => {
       const timer2 = setTimeout(() => {
         cleanup();
-        resolve13(void 0);
+        resolve14(void 0);
       }, timeoutMs);
       const cleanup = () => {
         clearTimeout(timer2);
@@ -99054,7 +99054,7 @@ async function detectRouteHostIpv4(target3, timeoutMs) {
       socket.connect(target3.port, target3.host, () => {
         cleanup();
         const address2 = socket.address();
-        resolve13(typeof address2 === "string" ? void 0 : address2.address);
+        resolve14(typeof address2 === "string" ? void 0 : address2.address);
       });
     });
   } finally {
@@ -100072,7 +100072,7 @@ async function withIdentityLock(directory, operation) {
         "IDENTITY_LOCKED"
       );
     }
-    await new Promise((resolve13) => setTimeout(resolve13, delay2));
+    await new Promise((resolve14) => setTimeout(resolve14, delay2));
     delay2 = Math.min(delay2 * 2, LOCK_RETRY_MAX_MS);
   }
   try {
@@ -100674,21 +100674,21 @@ function handleError(info, reason, getOuterStack) {
   const innerLines = info.error.stack.split("\n");
   if (typeof reason?.stack !== "string") {
     const outerError = new Error(reason);
-    const lines2 = outerError.stack.split("\n");
-    lines2.splice(1, Infinity, ...getOuterStack());
-    outerError.stack = lines2.join("\n");
+    const lines3 = outerError.stack.split("\n");
+    lines3.splice(1, Infinity, ...getOuterStack());
+    outerError.stack = lines3.join("\n");
     throw outerError;
   }
-  const lines = reason.stack.split("\n");
-  let index = lines.indexOf(innerLines[2]);
+  const lines2 = reason.stack.split("\n");
+  let index = lines2.indexOf(innerLines[2]);
   if (index === -1) throw reason;
   index -= info.offset;
   while (index > 0) {
-    if (!lines[index - 1].endsWith(" (<anonymous>)")) break;
+    if (!lines2[index - 1].endsWith(" (<anonymous>)")) break;
     index -= 1;
   }
-  lines.splice(index, Infinity, ...getOuterStack());
-  reason.stack = lines.join("\n");
+  lines2.splice(index, Infinity, ...getOuterStack());
+  reason.stack = lines2.join("\n");
   throw reason;
 }
 function composeError(callback, getOuterStack = buildOuterStack()) {
@@ -101000,8 +101000,8 @@ var Fiber = class {
     let inFlight;
     let removeWrapper = () => false;
     const waitForSetup = () => {
-      setupBarrier ??= new Promise((resolve13, reject) => {
-        resolveSetup = resolve13;
+      setupBarrier ??= new Promise((resolve14, reject) => {
+        resolveSetup = resolve14;
         rejectSetup = reject;
       });
       return setupBarrier;
@@ -101191,7 +101191,7 @@ var Fiber = class {
     });
   }
   async _unload() {
-    while ([...this.provisions].some((impl) => impl.dependents.size)) await new Promise((resolve13) => this._release = resolve13);
+    while ([...this.provisions].some((impl) => impl.dependents.size)) await new Promise((resolve14) => this._release = resolve14);
     this._release = void 0;
     await Promise.all(this._disposables.clear().map(async (dispose) => {
       try {
@@ -101512,9 +101512,9 @@ var EventsService = class {
 };
 function enhanceAccessError(placeholder) {
   const error62 = new Error(placeholder.message);
-  const lines = error62.stack.split("\n");
-  lines.splice(0, 3, `Error: ${error62.message}`);
-  error62.stack = lines.join("\n");
+  const lines2 = error62.stack.split("\n");
+  lines2.splice(0, 3, `Error: ${error62.message}`);
+  error62.stack = lines2.join("\n");
   return error62;
 }
 function createAccessError(message) {
@@ -101695,9 +101695,9 @@ var ReflectService = class {
       return async () => {
         if (this.store[impl.isolate] === impl) delete this.store[impl.isolate];
         this.ctx.isolate(name2, impl.isolate).reflect.notify([name2]);
-        await new Promise((resolve13) => {
-          impl.release = resolve13;
-          if (!impl.dependents.size) resolve13();
+        await new Promise((resolve14) => {
+          impl.release = resolve14;
+          if (!impl.dependents.size) resolve14();
         });
         impl.release = void 0;
         this.ctx.fiber.provisions.delete(impl);
@@ -102162,16 +102162,16 @@ function Inject(name2, config2) {
   };
 }
 (function(Inject2) {
-  function resolve13(inject, result = /* @__PURE__ */ Object.create(null)) {
+  function resolve14(inject, result = /* @__PURE__ */ Object.create(null)) {
     if (!inject) return result;
     if (Array.isArray(inject)) for (const name2 of inject) result[name2] = null;
     else if (Reflect.has(inject, symbols.checkProto)) {
-      Object.assign(result, resolve13(Object.getPrototypeOf(inject)));
+      Object.assign(result, resolve14(Object.getPrototypeOf(inject)));
       for (const name2 of Object.keys(inject)) result[name2] = inject[name2] ?? null;
     } else for (const name2 of Object.keys(inject)) result[name2] = inject[name2] ?? null;
     return result;
   }
-  Inject2.resolve = resolve13;
+  Inject2.resolve = resolve14;
 })(Inject || (Inject = {}));
 var RegistryService = class {
   ctx;
@@ -103181,7 +103181,7 @@ function addMarkerInitializer(context, invocation, options = {}) {
 }
 function mark(prototype, method, invocation, { mode: mode2, exportName, resources }) {
   const descriptor2 = readRemoteMethodDescriptor(prototype);
-  const marker = Object.freeze({
+  const marker2 = Object.freeze({
     method,
     ...exportName === void 0 || exportName === method ? {} : { exportName },
     ...mode2 === void 0 ? {} : { mode: mode2 },
@@ -103190,14 +103190,14 @@ function mark(prototype, method, invocation, { mode: mode2, exportName, resource
   });
   const current = descriptor2?.methods.find((candidate) => candidate.method === method);
   if (current !== void 0) {
-    if (current.exportName === marker.exportName && current.mode === marker.mode && current.resources === marker.resources && sameInvocation(current.invocation, invocation)) return;
+    if (current.exportName === marker2.exportName && current.mode === marker2.mode && current.resources === marker2.resources && sameInvocation(current.invocation, invocation)) return;
     throw new Error(`typert-protocol: Remote method "${method}" has conflicting invocation markers`);
   }
   Object.defineProperty(prototype, REMOTE_METHOD_DESCRIPTOR, {
     configurable: true,
     value: Object.freeze({
       version: 1,
-      methods: Object.freeze([...descriptor2?.methods ?? [], marker])
+      methods: Object.freeze([...descriptor2?.methods ?? [], marker2])
     })
   });
 }
@@ -105157,13 +105157,13 @@ var ModelShareHost = class {
     };
   }
   waitForChunks(active2, waitMs) {
-    return new Promise((resolve13) => {
+    return new Promise((resolve14) => {
       let settled = false;
       const finish = () => {
         if (settled) return;
         settled = true;
         clearTimeout(timer2);
-        resolve13();
+        resolve14();
       };
       const timer2 = setTimeout(finish, Math.min(waitMs, 3e4));
       timer2.unref?.();
@@ -106375,29 +106375,29 @@ async function setBorrowSource(store, hostId, enabled, hostName) {
   };
 }
 function describeStore(store) {
-  const lines = [];
-  lines.push(`model sharing: ${store.host.enabled ? "enabled" : "disabled"}`);
-  lines.push("access: governed by the host-control switch (whether this machine may be controlled)");
-  lines.push(`maxConcurrent=${store.host.maxConcurrent}`);
+  const lines2 = [];
+  lines2.push(`model sharing: ${store.host.enabled ? "enabled" : "disabled"}`);
+  lines2.push("access: governed by the host-control switch (whether this machine may be controlled)");
+  lines2.push(`maxConcurrent=${store.host.maxConcurrent}`);
   if (store.host.models.length === 0) {
-    lines.push("sharing no models");
+    lines2.push("sharing no models");
   } else {
     const models = store.host.models.map((route) => {
       const separator = route.indexOf("::");
       return separator <= 0 ? route : `${route.slice(0, separator)}/${route.slice(separator + 2)}`;
     });
-    lines.push(`configured models (${models.length}): ${models.join(", ")}`);
+    lines2.push(`configured models (${models.length}): ${models.join(", ")}`);
   }
   const sources = Object.entries(store.borrower.sources);
   if (sources.length === 0) {
-    lines.push("borrowing: no Hosts enabled");
+    lines2.push("borrowing: no Hosts enabled");
   } else {
-    lines.push("borrowing:");
+    lines2.push("borrowing:");
     for (const [hostId, source] of sources) {
-      lines.push(`  ${source.hostName ?? hostId}: ${source.enabled ? "enabled" : "disabled"}`);
+      lines2.push(`  ${source.hostName ?? hostId}: ${source.enabled ? "enabled" : "disabled"}`);
     }
   }
-  return lines.join("\n");
+  return lines2.join("\n");
 }
 
 // packages/plugin/src/client-runtime.ts
@@ -106405,13 +106405,13 @@ var DEFAULT_POOL_IDLE_TIMEOUT_MS = 45e3;
 function waitCancellable(promise2, signal) {
   if (signal === void 0) return promise2;
   if (signal.aborted) return Promise.reject(new ClientModeError("CANCELLED", "The Remote connection request was superseded or closed."));
-  return new Promise((resolve13, reject) => {
+  return new Promise((resolve14, reject) => {
     const onAbort = () => reject(new ClientModeError("CANCELLED", "The Remote connection request was superseded or closed."));
     signal.addEventListener("abort", onAbort, { once: true });
     void promise2.then(
       () => {
         signal.removeEventListener("abort", onAbort);
-        resolve13();
+        resolve14();
       },
       (error62) => {
         signal.removeEventListener("abort", onAbort);
@@ -106423,13 +106423,13 @@ function waitCancellable(promise2, signal) {
 function raceAbort(promise2, signal) {
   if (!signal) return promise2;
   if (signal.aborted) return Promise.reject(signal.reason ?? new ClientModeError("CANCELLED", "The Remote connection request was superseded or closed."));
-  return new Promise((resolve13, reject) => {
+  return new Promise((resolve14, reject) => {
     const onAbort = () => reject(signal.reason ?? new ClientModeError("CANCELLED", "The Remote connection request was superseded or closed."));
     signal.addEventListener("abort", onAbort, { once: true });
     void promise2.then(
       (value) => {
         signal.removeEventListener("abort", onAbort);
-        resolve13(value);
+        resolve14(value);
       },
       (error62) => {
         signal.removeEventListener("abort", onAbort);
@@ -106440,10 +106440,10 @@ function raceAbort(promise2, signal) {
 }
 function abortableDelay(ms, signal) {
   if (signal?.aborted) return Promise.reject(signal.reason ?? new ClientModeError("CANCELLED", "The Remote connection request was superseded or closed."));
-  return new Promise((resolve13, reject) => {
+  return new Promise((resolve14, reject) => {
     const timer2 = setTimeout(() => {
       signal?.removeEventListener("abort", onAbort);
-      resolve13();
+      resolve14();
     }, ms);
     const onAbort = () => {
       clearTimeout(timer2);
@@ -107561,8 +107561,8 @@ var ClientModeRuntime = class {
     const chains = this.agentCodexTransferChains ??= /* @__PURE__ */ new Map();
     const prev = chains.get(hostId) ?? Promise.resolve();
     let release;
-    const next = new Promise((resolve13) => {
-      release = resolve13;
+    const next = new Promise((resolve14) => {
+      release = resolve14;
     });
     const chained = prev.then(() => next);
     chains.set(hostId, chained);
@@ -108807,8 +108807,8 @@ var ClientModeRuntime = class {
       const text = typeof value.text === "string" ? value.text : "";
       const version3 = typeof value.version === "string" ? value.version : "";
       const retOffset = typeof value.offset === "number" && Number.isFinite(value.offset) ? value.offset : safeOffset;
-      const lines = typeof value.lines === "number" && Number.isFinite(value.lines) ? value.lines : text ? text.split("\n").length : 0;
-      return { path, text, offset: retOffset, lines, eof: value.eof === true, version: version3 };
+      const lines2 = typeof value.lines === "number" && Number.isFinite(value.lines) ? value.lines : text ? text.split("\n").length : 0;
+      return { path, text, offset: retOffset, lines: lines2, eof: value.eof === true, version: version3 };
     });
   }
   async downloadAgentWorkspaceFile(target3, path, signal) {
@@ -109652,14 +109652,14 @@ var ClientModeRuntime = class {
       while (timeoutMs > 0 && Date.now() < deadline && !signal.aborted && results.every((r) => r.status === "running")) {
         const waitMs = Math.min(3e3, Math.max(0, deadline - Date.now()));
         if (waitMs <= 0) break;
-        await new Promise((resolve13) => {
+        await new Promise((resolve14) => {
           const onAbort = () => {
             clearTimeout(timer2);
-            resolve13();
+            resolve14();
           };
           const timer2 = setTimeout(() => {
             signal.removeEventListener("abort", onAbort);
-            resolve13();
+            resolve14();
           }, waitMs);
           signal.addEventListener("abort", onAbort, { once: true });
         });
@@ -110432,8 +110432,8 @@ var ClientModeRuntime = class {
             if (replayRest) handleCodexFrame(frame);
           }
           if (!streamSignal2.aborted) {
-            await new Promise((resolve13) => {
-              streamSignal2.addEventListener("abort", () => resolve13(), { once: true });
+            await new Promise((resolve14) => {
+              streamSignal2.addEventListener("abort", () => resolve14(), { once: true });
             });
           }
         } finally {
@@ -110988,8 +110988,8 @@ var ClientModeRuntime = class {
           if (replayRest) handleAcpFrame(frame);
         }
         if (!streamSignal.aborted) {
-          await new Promise((resolve13) => {
-            streamSignal.addEventListener("abort", () => resolve13(), { once: true });
+          await new Promise((resolve14) => {
+            streamSignal.addEventListener("abort", () => resolve14(), { once: true });
           });
         }
       } finally {
@@ -112163,11 +112163,11 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
         if (gw !== void 0) this.wakeLegacyWaiters(gw);
       }
     }
-    return new Promise((resolve13, reject) => {
+    return new Promise((resolve14, reject) => {
       const waiter = {
         foreground: options.foreground,
         leaseKind: options.leaseKind,
-        resolve: resolve13,
+        resolve: resolve14,
         reject,
         cleanup: () => signal.removeEventListener("abort", onAbort)
       };
@@ -112586,8 +112586,8 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
           continue;
         }
         let resolveProbe;
-        const probeFlight = new Promise((resolve13) => {
-          resolveProbe = resolve13;
+        const probeFlight = new Promise((resolve14) => {
+          resolveProbe = resolve14;
         });
         gw.probeFlight = probeFlight;
         gw.resolveProbe = resolveProbe;
@@ -112618,9 +112618,9 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
       }
       if (gw.legacyActiveHostId !== void 0 && gw.legacyActiveHostId !== targetDeviceId || this.hasOtherActiveHostOnGateway(gatewayBaseUrl, targetDeviceId)) {
         let wake;
-        const waitPromise = new Promise((resolve13) => {
-          wake = resolve13;
-          gw.legacyWaiters.add(resolve13);
+        const waitPromise = new Promise((resolve14) => {
+          wake = resolve14;
+          gw.legacyWaiters.add(resolve14);
         });
         try {
           await waitCancellable(waitPromise, signal);
@@ -112841,9 +112841,9 @@ function maxSeqOfRecords(records) {
   }
   return max;
 }
-function maxSeqOfHistoryLines(lines) {
+function maxSeqOfHistoryLines(lines2) {
   let max = -1;
-  for (const line of lines) if (line.seq > max) max = line.seq;
+  for (const line of lines2) if (line.seq > max) max = line.seq;
   return max;
 }
 function extractChunkText(chunk) {
@@ -113350,9 +113350,9 @@ function isWindowsBatchFile(filePath) {
   const ext = win322.extname(filePath.trim()).toLowerCase();
   return ext === ".cmd" || ext === ".bat";
 }
-async function selectWindowsExecutableAsync(lines, checkExecutable = defaultIsFileAsync) {
+async function selectWindowsExecutableAsync(lines2, checkExecutable = defaultIsFileAsync) {
   const matches = [];
-  for (const rawLine of lines) {
+  for (const rawLine of lines2) {
     const candidate = rawLine.trim();
     if (!candidate || !isWindowsExecutablePath(candidate)) continue;
     if (!await checkExecutable(candidate)) continue;
@@ -113866,11 +113866,11 @@ async function lookupSystemPathAsync(command2, platform3 = process.platform, che
       timeout: 5e3,
       windowsHide: true
     });
-    const lines = String(stdout ?? "").split(/\r?\n/);
+    const lines2 = String(stdout ?? "").split(/\r?\n/);
     if (platform3 === "win32") {
-      return await selectWindowsExecutableAsync(lines, checkExecutable);
+      return await selectWindowsExecutableAsync(lines2, checkExecutable);
     }
-    const firstLine = lines.find((line) => line.trim().length > 0);
+    const firstLine = lines2.find((line) => line.trim().length > 0);
     if (firstLine && await checkExecutable(firstLine.trim())) {
       return posix2.resolve(firstLine.trim());
     }
@@ -114100,8 +114100,8 @@ var CodexAppServerClient = class {
       throw new CodexAppServerError("CODEX_CLOSED", "Codex App Server was closed.");
     }
     let resolveExit;
-    const exitPromise = new Promise((resolve13) => {
-      resolveExit = resolve13;
+    const exitPromise = new Promise((resolve14) => {
+      resolveExit = resolve14;
     });
     this.childExitPromises.set(child, exitPromise);
     this.process = child;
@@ -114173,13 +114173,13 @@ var CodexAppServerClient = class {
   }
   request(method, params, timeoutMs) {
     const id7 = this.nextId++;
-    const result = new Promise((resolve13, reject) => {
+    const result = new Promise((resolve14, reject) => {
       const timer2 = setTimeout(() => {
         this.pending.delete(id7);
         reject(new CodexAppServerError("CODEX_REQUEST_TIMEOUT", "Codex App Server request timed out."));
       }, timeoutMs);
       timer2.unref?.();
-      this.pending.set(id7, { method, resolve: resolve13, reject, timer: timer2 });
+      this.pending.set(id7, { method, resolve: resolve14, reject, timer: timer2 });
     });
     try {
       this.write({ id: id7, method, params });
@@ -114273,13 +114273,13 @@ var CodexAppServerClient = class {
     const existing = this.terminatingChildren.get(child);
     if (existing !== void 0) return existing;
     const exitPromise = this.childExitPromises.get(child);
-    const termination = new Promise((resolve13) => {
+    const termination = new Promise((resolve14) => {
       let finished = false;
       const finish = () => {
         if (finished) return;
         finished = true;
         clearTimeout(timer2);
-        resolve13();
+        resolve14();
       };
       const timer2 = setTimeout(() => {
         if (!this.hasChildExited(child)) {
@@ -114408,7 +114408,7 @@ var CancellableBackoff = class {
   wake;
   wait(delayMs, isClosed) {
     if (isClosed()) return Promise.resolve();
-    return new Promise((resolve13) => {
+    return new Promise((resolve14) => {
       let settled = false;
       const done = () => {
         if (settled) return;
@@ -114420,7 +114420,7 @@ var CancellableBackoff = class {
         if (this.wake === done) {
           this.wake = void 0;
         }
-        resolve13();
+        resolve14();
       };
       this.wake = done;
       this.timer = setTimeout(done, Math.max(0, delayMs));
@@ -118849,24 +118849,69 @@ function codexDirectoryCrumbs(root2, path) {
   return crumbs2;
 }
 
+// packages/plugin/src/hive/go-images.ts
+var goImageLimits = {
+  maxImageBytes: 1024 * 1024,
+  maxMessageImageBytes: 1024 * 1024,
+  maxImagesPerMessage: 4,
+  maxImageDimension: 4096,
+  maxImagePixels: 16e6,
+  mediaTypes: ["image/png", "image/jpeg", "image/webp"]
+};
+function imageBatch(byteLimit) {
+  const goImage = external_exports.object({
+    mediaType: external_exports.enum(goImageLimits.mediaTypes),
+    base64: external_exports.string().min(4).max(Math.ceil(byteLimit / 3) * 4),
+    name: external_exports.string().max(256).optional()
+  }).strict();
+  return external_exports.array(goImage).min(1).max(goImageLimits.maxImagesPerMessage).refine((images) => {
+    let total = 0;
+    for (const { mediaType, base64: base643 } of images) {
+      const bytes = imageByteLength(base643);
+      total += bytes;
+      if (bytes > byteLimit || total > byteLimit) return false;
+      if (!isCanonicalBase64(base643)) return false;
+      const tail = base643.slice(-4);
+      if (btoa(atob(tail)) !== tail) return false;
+      if (mediaType === "image/png" && (bytes < 33 || !base643.startsWith("iVBORw0KGgoAAAAN"))) return false;
+      const size2 = imageDimensions(mediaType, base643, byteLimit);
+      if (!size2 || size2.width < 1 || size2.height < 1 || size2.width > goImageLimits.maxImageDimension || size2.height > goImageLimits.maxImageDimension || size2.width * size2.height > goImageLimits.maxImagePixels) return false;
+    }
+    return true;
+  });
+}
+var goImages = imageBatch(goImageLimits.maxMessageImageBytes);
+var goPictureBytes = 2 * 1024 * 1024;
+var goPictureInput = imageBatch(goPictureBytes);
+function codexInput(text, images) {
+  return [
+    ...text ? [{ type: "text", text }] : [],
+    ...(images ?? []).map(({ mediaType, base64: base643 }) => ({ type: "image", mediaType, data: base643 }))
+  ];
+}
+function promptLabel(text, count) {
+  return count ? `[\u56FE\u7247 \xD7 ${count}]${text ? "\n" + text : ""}` : text;
+}
+
 // packages/plugin/src/hive/history.ts
 function goCodexHistory(page, threadId, cwd2, limit) {
   if (!isCodexNativeHistoryPage(page, "codex:" + threadId) || cwd2 && cwd2 !== "~" && page.header.cwd !== cwd2) throw new Error("history-mismatch");
   const history2 = projectText(page.records, page.hasMore, true, limit);
   return Object.assign(history2, { cwd: page.header.cwd, turn: page.nextTurn, seq: page.cursor + 1, activeTurnId: page.activeTurnId });
 }
-function withEarlier(history2, earlier, title) {
+function withEarlier(history2, earlier, title, lastFinishedTurnId) {
   if (title) Object.defineProperty(history2, "title", { value: title, enumerable: false });
   if (earlier) Object.defineProperty(history2, "earlierEvents", { value: earlier, enumerable: false });
+  if (lastFinishedTurnId) Object.defineProperty(history2, "lastFinishedTurnId", { value: lastFinishedTurnId, enumerable: false });
   return history2;
 }
 function titleLine(value) {
   if (typeof value !== "string") return;
   let text = value.slice(0, 8192).trimStart();
   if (/^#{1,3}\s*(?:Files mentioned by the user|Context from my IDE|My request)\b/i.test(text)) {
-    const marker = /^#{1,3}[ \t]*My request(?: for Codex)?[ \t]*:[ \t]*/im.exec(text);
-    if (!marker) return;
-    text = text.slice(marker.index + marker[0].length).trimStart();
+    const marker2 = /^#{1,3}[ \t]*My request(?: for Codex)?[ \t]*:[ \t]*/im.exec(text);
+    if (!marker2) return;
+    text = text.slice(marker2.index + marker2[0].length).trimStart();
   }
   const line = text.split(/[\r\n]/, 1)[0].replace(/\s+/g, " ").trim();
   if (!line || /^<|^~~~|^[{[]|<\/?[a-z][\w:-]*\b[^>]*>/i.test(line)) return;
@@ -118874,7 +118919,21 @@ function titleLine(value) {
   return line.slice(0, 256).replace(/[\uD800-\uDBFF]$/, "").trimEnd() || void 0;
 }
 var silentHeartbeat = /^\s*<heartbeat>\s*<automation_id>[a-fA-F0-9]{8}-(?:[a-fA-F0-9]{4}-){3}[a-fA-F0-9]{12}<\/automation_id>\s*<decision>DONT_NOTIFY<\/decision>\s*<message>[^<]*<\/message>\s*<\/heartbeat>\s*$/u;
-function visibleText(item) {
+function isPromptImage(value) {
+  const block = record5(value);
+  if (block.type === "localImage") return !!string4(block.path);
+  return (block.type === "image" || block.type === "input_image") && !!(string4(block.url) || string4(block.image_url) || string4(record5(block.image_url).url) || string4(block.data) || string4(record5(block.attachment).attachmentId));
+}
+function promptText(text, content) {
+  const count = array2(content).filter(isPromptImage).length;
+  if (!count) return text;
+  if (/^\s*#{1,3}[ \t]+Files mentioned by the user:[ \t]*\r?\n/i.test(text)) {
+    const marker2 = /^#{1,3}[ \t]*My request(?: for Codex)?[ \t]*:[ \t]*(?:\r?\n)?/im.exec(text);
+    if (marker2 && /^Image attachment: true\s*$/im.test(text.slice(0, marker2.index))) text = text.slice(marker2.index + marker2[0].length);
+  }
+  return promptLabel(text, count);
+}
+function plainText(item) {
   if (item.type === "agentMessage") {
     const moderation = record5(item.moderation);
     const display = record5(moderation.display);
@@ -118883,17 +118942,51 @@ function visibleText(item) {
   if (typeof item.text === "string") return item.text;
   const content = item.content ?? item.input;
   if (typeof content === "string") return content;
-  return array2(content).map((part) => {
+  const parts = array2(content);
+  const texts = parts.map((part) => {
     if (typeof part === "string") return part;
     const block = record5(part);
     return block.type === "text" || block.type === "input_text" || block.type === "output_text" ? string4(block.text) ?? "" : "";
-  }).join("");
+  });
+  let leadingImage = false;
+  let trailingImage = false;
+  if (item.type === "userMessage") {
+    for (let i = 1; i < parts.length; i++) {
+      if (!isPromptImage(parts[i])) continue;
+      const before = texts[i - 1];
+      const after = texts[i + 1] ?? "";
+      const opening = /<image(?: name=(?:"\[Image #\d+\]"|\[Image #\d+\]) path="[^"\r\n]*")?>\s*$/u.exec(before);
+      if (!opening || opening[0].trim() === "<image>" && !/^\s*<\/image>/u.test(after)) continue;
+      texts[i - 1] = before.slice(0, opening.index);
+      if (after) texts[i + 1] = after.replace(/^\s*<\/image>/u, "");
+      if (i === 1 && !opening.index) leadingImage = true;
+      if (i >= parts.length - 2 && !texts[i + 1]) trailingImage = true;
+    }
+  }
+  let text = texts.join("");
+  if (leadingImage) text = text.trimStart();
+  if (trailingImage) text = text.trimEnd();
+  return text;
 }
-function goTextItem(item) {
+function visibleText(item) {
+  const text = plainText(item);
+  return item.type === "userMessage" ? promptText(text, item.content ?? item.input) : text;
+}
+var projectedImages = /* @__PURE__ */ new WeakMap();
+function promptImages(item, pictures) {
+  if (item.type !== "userMessage") return;
+  const content = item.content ?? item.input;
+  if (content != null && typeof pictures === "function") return pictures(content);
+  return projectedImages.get(item);
+}
+function goTextItem(item, pictures) {
   const { type, id: id7, createdAt } = item;
   if (type !== "agentMessage" && type !== "userMessage") return { id: id7 };
   const text = visibleText(item);
-  return { type, id: id7, createdAt, text, phase: item.phase, delivery: item.delivery == null ? null : true };
+  const projected = { type, id: id7, createdAt, text, phase: item.phase, delivery: item.delivery == null ? null : true };
+  const images = promptImages(item, pictures);
+  if (images?.length) projectedImages.set(projected, images);
+  return projected;
 }
 function messageParts(text, splitLarge) {
   if (!splitLarge || text.length < 120 * 1024 || Buffer.byteLength(JSON.stringify(text)) < 767 * 1024) return [text];
@@ -118909,7 +119002,7 @@ function messageParts(text, splitLarge) {
   }
   return parts;
 }
-function goCodexThreadHistory(thread, threadId, cwd2, limit, splitLarge = false) {
+function goCodexThreadHistory(thread, threadId, cwd2, limit, splitLarge = false, pictures) {
   const path = string4(thread.cwd);
   if (thread.id !== threadId || !Array.isArray(thread.turns) || cwd2 && cwd2 !== "~" && path !== cwd2) {
     throw new Error("history-mismatch");
@@ -118918,6 +119011,7 @@ function goCodexThreadHistory(thread, threadId, cwd2, limit, splitLarge = false)
   const events = [];
   let turn = 0;
   let activeTurnId2;
+  let lastFinishedTurnId;
   const promptTurns = /* @__PURE__ */ new Map();
   let title = limit === void 0 ? titleLine(thread.name) ?? titleLine(thread.preview) : void 0;
   for (const rawTurn of thread.turns) {
@@ -118928,6 +119022,7 @@ function goCodexThreadHistory(thread, threadId, cwd2, limit, splitLarge = false)
     const turnId = string4(current.id);
     if (running) activeTurnId2 = turnId;
     let sawPrompt = false;
+    let hasFinal = false;
     events.push({ type: "turn.start", seq: events.length + 1, time: time3, turn, origin: "user" });
     for (const [index, rawItem] of array2(current.items).entries()) {
       const item = record5(rawItem);
@@ -118937,16 +119032,21 @@ function goCodexThreadHistory(thread, threadId, cwd2, limit, splitLarge = false)
       if (!user && item.type !== "agentMessage") continue;
       const text = visibleText(item);
       if (!text || !user && silentHeartbeat.test(text)) continue;
-      if (limit === void 0 && user && !title) title = titleLine(text);
+      if (!user && item.phase === "final_answer" && item.delivery == null) hasFinal = true;
+      if (limit === void 0 && user && !title) title = titleLine(text.replace(/^\[图片 × \d+\]\n/, ""));
       const id7 = string4(item.id) || "history-" + (string4(current.id) || turn) + "-" + index;
       if (prompt && turnId) promptTurns.set(events.length + 1, turnId);
       const itemTime = normalizeTime(item.createdAt) || time3;
+      const images = promptImages(item, pictures);
       for (const [part, body] of messageParts(text, splitLarge).entries()) {
         const base = { seq: events.length + 1, time: itemTime, turn };
-        events.push(messageEvent(base, user, part ? id7 + "-part-" + part : id7, body));
+        const event2 = messageEvent(base, user, part ? id7 + "-part-" + part : id7, body);
+        if (!part && images?.length) event2.images = images;
+        events.push(event2);
       }
     }
     if (running) continue;
+    if (turn === thread.turns.length && limit === void 0 && !historyOnly && !activeTurnId2 && current.error == null && (current.status === "completed" || current.status === "interrupted" && current.completedAt === null && current.durationMs == null && hasFinal)) lastFinishedTurnId = turnId;
     const kind = current.status === "failed" || current.error != null ? "failed" : ["interrupted", "cancelled", "canceled", "aborted"].includes(String(current.status)) ? "cancelled" : "completed";
     events.push({
       type: "turn.end",
@@ -118970,7 +119070,7 @@ function goCodexThreadHistory(thread, threadId, cwd2, limit, splitLarge = false)
     activeTurnId: activeTurnId2,
     ...typeof thread.updatedAt === "number" && Number.isFinite(thread.updatedAt) ? { revision: thread.updatedAt } : {},
     ...historyOnly ? { historyOnly: true } : {}
-  }, limit === void 0 ? events.slice(0, floor) : void 0, title);
+  }, limit === void 0 ? events.slice(0, floor) : void 0, title, lastFinishedTurnId);
 }
 function restorePromptIds(history2, ids) {
   const turns = history2.promptTurns;
@@ -118989,7 +119089,12 @@ function restorePromptIds(history2, ids) {
   if (!changed) return history2;
   const bounded = boundedText2(events);
   if (earlier && bounded.hasEarlier) earlier.push(...events.slice(0, events.length - bounded.events.length));
-  return withEarlier({ ...history2, events: bounded.events, hasEarlier: history2.hasEarlier || bounded.hasEarlier }, earlier, history2.title);
+  return withEarlier(
+    { ...history2, events: bounded.events, hasEarlier: history2.hasEarlier || bounded.hasEarlier },
+    earlier,
+    history2.title,
+    history2.lastFinishedTurnId
+  );
 }
 function goAcpHistory(value, cwd2) {
   const page = record5(value);
@@ -119021,7 +119126,7 @@ function projectText(records, hasMore, codex = false, limit) {
     } else if (event2.type === "user/message" || event2.type === "assistant/message") {
       const user = event2.type === "user/message";
       const message = user ? data2 : record5(data2.message);
-      const text = array2(message.content).map(record5).filter((block) => block.type === "text").map((block) => string4(block.text) ?? "").join("");
+      const text = codex && user ? visibleText({ type: "userMessage", content: message.content }) : array2(message.content).map(record5).filter((block) => block.type === "text").map((block) => string4(block.text) ?? "").join("");
       if (!text) continue;
       const id7 = string4(message.id) || "history-" + event2.seq;
       events.push(messageEvent(base, user, id7, text));
@@ -120017,9 +120122,15 @@ var CodexPeerBridge = class {
     this.requireOpen();
     return activity;
   }
-  async readHiveHistory(threadId, cwd2, limit, prepareResume = false) {
+  async readHivePicture(threadId, cwd2, read) {
     this.requireOpen();
-    const history2 = await this.domain.readHiveHistory(this.context.connectionId, this, threadId, cwd2, limit, prepareResume);
+    const image = await this.domain.readHivePicture(this.context.connectionId, this, threadId, cwd2, read);
+    this.requireOpen();
+    return image;
+  }
+  async readHiveHistory(threadId, cwd2, limit, prepareResume = false, pictures) {
+    this.requireOpen();
+    const history2 = await this.domain.readHiveHistory(this.context.connectionId, this, threadId, cwd2, limit, prepareResume, pictures);
     this.requireOpen();
     return history2;
   }
@@ -120793,8 +120904,8 @@ var WorkspaceGitHost = class {
     let timer2;
     await Promise.race([
       Promise.allSettled(pending),
-      new Promise((resolve13) => {
-        timer2 = setTimeout(resolve13, CLOSE_GRACE_MS);
+      new Promise((resolve14) => {
+        timer2 = setTimeout(resolve14, CLOSE_GRACE_MS);
         timer2.unref?.();
       })
     ]);
@@ -121920,10 +122031,10 @@ function extractDiffSectionPaths(headerLine) {
 function isDiffFileHeaderLine(line) {
   return line.startsWith("diff --git ") || line.startsWith("diff --cc ") || line.startsWith("diff --combined ");
 }
-function filterAllowedDiffSections(lines) {
+function filterAllowedDiffSections(lines2) {
   const result = [];
   let keepCurrent = true;
-  for (const line of lines) {
+  for (const line of lines2) {
     if (isDiffFileHeaderLine(line)) {
       const paths = extractDiffSectionPaths(line);
       keepCurrent = paths.length > 0 && paths.every((p) => isAllowedWorkspaceGitPath(p));
@@ -121977,11 +122088,11 @@ function formatDiffOutput(rawStdout, stdoutTruncated, scope3, path) {
     ...truncated && truncatedReason !== void 0 ? { truncatedReason } : {}
   };
 }
-function countUnifiedDiffChanges(lines) {
+function countUnifiedDiffChanges(lines2) {
   let additions = 0;
   let deletions = 0;
   let hunkPrefixWidth = 0;
-  for (const line of lines) {
+  for (const line of lines2) {
     if (isDiffFileHeaderLine(line)) {
       hunkPrefixWidth = 0;
       continue;
@@ -122094,10 +122205,10 @@ async function raceTurnStarting(observer, sessionId, nativeTurnId, timeoutMs = D
   try {
     await Promise.race([
       Promise.resolve(observer.onTurnStarting(sessionId, nativeTurnId, controller.signal)).catch(() => void 0),
-      new Promise((resolve13) => {
+      new Promise((resolve14) => {
         timer2 = setTimeout(() => {
           controller.abort();
-          resolve13();
+          resolve14();
         }, timeoutMs);
         timer2.unref?.();
       })
@@ -123877,9 +123988,9 @@ var CodexThreadLifecycle = class {
   async unload(threadId, state2) {
     let timer2;
     let onClosed;
-    const closed = new Promise((resolve13, reject) => {
-      onClosed = resolve13;
-      state2.closed = resolve13;
+    const closed = new Promise((resolve14, reject) => {
+      onClosed = resolve14;
+      state2.closed = resolve14;
       timer2 = setTimeout(() => reject(new RpcError("CODEX_THREAD_CLOSING", "The CodeX thread is still closing. Please retry shortly.")), this.closeTimeoutMs);
       timer2.unref?.();
     });
@@ -124128,8 +124239,21 @@ var CodexRemoteDomain = class {
     check2();
     return result;
   }
-  /** Internal Go reader. Do not apply native tool/image pagination to a text-only feed. */
-  async readHiveHistory(connectionId, peer, threadId, cwd2, limit, prepareResume = false) {
+  // Keep rollout paths inside the Host. Even cache hits recheck current thread
+  // access, workspace and connection lifetime before delivering any bytes.
+  async readHivePicture(connectionId, peer, threadId, cwd2, read) {
+    if (process.env.DSH_GO_OWNER_WATCH !== "1" || this.peers.get(connectionId) !== peer) return;
+    parseCodexCall("dsh/sessionHistory", { threadId });
+    const check2 = this.captureCallScope(connectionId);
+    const { thread } = await this.rpcContext.workspaceAuthority.readHistoryThread(threadId);
+    check2();
+    if (thread.id !== threadId || !cwd2 || thread.cwd !== cwd2 || thread.archived === true || thread.historyOnly) return;
+    const result = await read(thread.path, check2);
+    check2();
+    return result;
+  }
+  /** Internal Go reader. Discard native tool bodies during pagination. */
+  async readHiveHistory(connectionId, peer, threadId, cwd2, limit, prepareResume = false, pictures) {
     if (this.peers.get(connectionId) !== peer) {
       throw new RpcError("CODEX_CONNECTION_CLOSED", "The Codex connection is closed.");
     }
@@ -124138,7 +124262,7 @@ var CodexRemoteDomain = class {
     const history2 = await this.useThread(threadId, async () => {
       assertCurrent();
       const watermark = prepareResume ? this.frameBuffer.currentSeq() : void 0;
-      const thread = await this.historyReader.readThreadForHistory(connectionId, threadId, assertCurrent, goTextItem);
+      const thread = await this.historyReader.readThreadForHistory(connectionId, threadId, assertCurrent, (item) => goTextItem(item, pictures));
       assertCurrent();
       if (thread.archived === true && (prepareResume || process.env.DSH_REMOTE_CODEX_ARCHIVED_PREVIEWS !== "1")) {
         throw new RpcError("CODEX_THREAD_NOT_ALLOWED", "Archived threads are available for preview only.");
@@ -124153,7 +124277,7 @@ var CodexRemoteDomain = class {
       assertCurrent();
       const turns = thread.turns;
       const projected = activity && Array.isArray(turns) ? { ...thread, turns: [...turns.slice(0, -1), { ...turns.at(-1), status: "inProgress" }] } : thread;
-      const result = goCodexThreadHistory(projected, threadId, cwd2, limit, true);
+      const result = goCodexThreadHistory(projected, threadId, cwd2, limit, true, pictures);
       if (activity && result.historyOnly) return goCodexThreadHistory(thread, threadId, cwd2, limit, true);
       if (activity) result.desktopActivity = activity;
       if (process.env.DSH_GO_OWNER_WATCH === "1" && !prepareResume && limit === void 0 && !result.historyOnly && !activity && result.activeTurnId && thread.archived !== true && isRecord16(thread.status) && thread.status.type === "active") {
@@ -125271,7 +125395,7 @@ var AcpStdioJsonRpcChannel = class {
   }
   request(method, params, timeoutMs) {
     const id7 = this.nextId++;
-    const result = new Promise((resolve13, reject) => {
+    const result = new Promise((resolve14, reject) => {
       const timer2 = setTimeout(() => {
         this.pending.delete(id7);
         reject(this.options.createError(
@@ -125280,7 +125404,7 @@ var AcpStdioJsonRpcChannel = class {
         ));
       }, timeoutMs);
       timer2.unref?.();
-      this.pending.set(id7, { resolve: resolve13, reject, timer: timer2 });
+      this.pending.set(id7, { resolve: resolve14, reject, timer: timer2 });
     });
     try {
       this.write({ jsonrpc: "2.0", id: id7, method, params });
@@ -125705,7 +125829,7 @@ var CursorAcpClient = class {
     const inFlightStart = this.startPromise;
     const child = this.process;
     this.process = void 0;
-    const childExit = !canSignalChild(child) ? Promise.resolve() : new Promise((resolve13) => {
+    const childExit = !canSignalChild(child) ? Promise.resolve() : new Promise((resolve14) => {
       const timer2 = setTimeout(() => {
         if (canSignalChild(child)) {
           try {
@@ -125713,18 +125837,18 @@ var CursorAcpClient = class {
           } catch {
           }
         }
-        resolve13();
+        resolve14();
       }, 2e3);
       timer2.unref?.();
       child.once("exit", () => {
         clearTimeout(timer2);
-        resolve13();
+        resolve14();
       });
       try {
         child.kill("SIGTERM");
       } catch {
         clearTimeout(timer2);
-        resolve13();
+        resolve14();
       }
     });
     await Promise.all([childExit, inFlightStart?.catch(() => void 0)]);
@@ -126634,14 +126758,14 @@ async function discoverTerminalShells(provider, signal = new AbortController().s
     platform: process.platform === "win32" ? "windows" : "posix",
     defaultShell: process.platform === "win32" ? process.env.ComSpec : process.env.SHELL || userInfo().shell || void 0
   } : await provider.terminalEnvironment(signal);
-  const resolve13 = provider?.resolveExecutable?.bind(provider) ?? localExecutable;
+  const resolve14 = provider?.resolveExecutable?.bind(provider) ?? localExecutable;
   const preferred = profile(environment.defaultShell || (environment.platform === "windows" ? "cmd.exe" : "/bin/sh"));
-  preferred.path = await resolve13(preferred.path, void 0, signal);
+  preferred.path = await resolve14(preferred.path, void 0, signal);
   if (provider && !provider.terminalEnvironment) return [preferred];
   const candidates = ["zsh", "bash", "fish", "pwsh", "powershell", "cmd"];
   const found = await Promise.all(candidates.map(async (file2) => {
     try {
-      return { ...profile(file2), path: await resolve13(file2, void 0, signal) };
+      return { ...profile(file2), path: await resolve14(file2, void 0, signal) };
     } catch (error62) {
       if (error62 instanceof RpcError && error62.code === "TERMINAL_SHELL_UNAVAILABLE" || error62 instanceof Error && error62.name === "SubprocessExecutableNotFoundError") return void 0;
       throw error62;
@@ -126719,7 +126843,7 @@ function pipeTerminalSpawner(hooks) {
     child.stdout.pipe(output2, { end: false });
     child.stderr.pipe(output2, { end: false });
     let closed = false;
-    const completed = new Promise((resolve13, reject) => {
+    const completed = new Promise((resolve14, reject) => {
       child.once("error", (error62) => {
         closed = true;
         output2.destroy();
@@ -126728,7 +126852,7 @@ function pipeTerminalSpawner(hooks) {
       child.once("close", (exitCode) => {
         closed = true;
         output2.end();
-        resolve13({ exitCode });
+        resolve14({ exitCode });
       });
     });
     void completed.catch(() => void 0);
@@ -126744,9 +126868,9 @@ function pipeTerminalSpawner(hooks) {
       }
       if (windowsKill) return windowsKill;
       windowsKill = (async () => {
-        const failed = await new Promise((resolve13) => {
+        const failed = await new Promise((resolve14) => {
           runExecFile("taskkill", ["/PID", String(pid), "/T", "/F"], { windowsHide: true, timeout: 5e3 }, (error62) => {
-            resolve13(Boolean(error62));
+            resolve14(Boolean(error62));
           });
         });
         if (failed && !closed) {
@@ -126768,8 +126892,8 @@ function pipeTerminalSpawner(hooks) {
     };
     spec.signal.addEventListener("abort", abort, { once: true });
     try {
-      await new Promise((resolve13, reject) => {
-        child.once("spawn", resolve13);
+      await new Promise((resolve14, reject) => {
+        child.once("spawn", resolve14);
         child.once("error", reject);
       });
       spec.signal.throwIfAborted();
@@ -127012,8 +127136,8 @@ var TerminalFollower = class {
           this.bytes -= next.bytes;
           yield next.value;
         } else if (this.finished) break;
-        else await new Promise((resolve13) => {
-          this.wake = resolve13;
+        else await new Promise((resolve14) => {
+          this.wake = resolve14;
         });
       }
       if (this.failure) throw this.failure;
@@ -127124,7 +127248,7 @@ var OwnedTerminal = class {
             this.cachedSnapshot = void 0;
             const prevBaseY = this.screen.buffer.active.baseY;
             const prevCursorY = this.screen.buffer.active.cursorY;
-            await new Promise((resolve13) => this.screen.write(data2, resolve13));
+            await new Promise((resolve14) => this.screen.write(data2, resolve14));
             const writtenBytes = Buffer.byteLength(data2);
             const nextBaseY = this.screen.buffer.active.baseY;
             const nextCursorY = this.screen.buffer.active.cursorY;
@@ -127173,45 +127297,45 @@ var OwnedTerminal = class {
       return this.cachedSnapshot.screen;
     }
     const availableScrollback = Math.min(SCROLLBACK, Math.max(0, this.screen.buffer.active.baseY));
-    let lines = availableScrollback;
-    if (this.bytesPerRow > 0 && lines > 0) {
-      const estimatedBytes = (lines + this.rows) * this.bytesPerRow;
+    let lines2 = availableScrollback;
+    if (this.bytesPerRow > 0 && lines2 > 0) {
+      const estimatedBytes = (lines2 + this.rows) * this.bytesPerRow;
       if (estimatedBytes > MAX_SNAPSHOT_BYTES) {
         const targetRows = Math.floor(MAX_SNAPSHOT_BYTES * 0.9 / this.bytesPerRow);
-        lines = Math.max(0, Math.min(availableScrollback, targetRows - this.rows));
+        lines2 = Math.max(0, Math.min(availableScrollback, targetRows - this.rows));
       }
     }
-    const preTruncated = lines < availableScrollback;
-    let screen = this.serializer.serialize({ scrollback: lines });
+    const preTruncated = lines2 < availableScrollback;
+    let screen = this.serializer.serialize({ scrollback: lines2 });
     let bytes = Buffer.byteLength(screen);
-    this.recordSerializedDensity(bytes, lines);
+    this.recordSerializedDensity(bytes, lines2);
     if (preTruncated && bytes < MAX_SNAPSHOT_BYTES) {
-      const actualBytesPerRow = bytes / Math.max(1, lines + this.rows);
-      let expandedLines = lines;
+      const actualBytesPerRow = bytes / Math.max(1, lines2 + this.rows);
+      let expandedLines = lines2;
       if ((availableScrollback + this.rows) * actualBytesPerRow <= MAX_SNAPSHOT_BYTES) {
         expandedLines = availableScrollback;
       } else if (bytes < MAX_SNAPSHOT_BYTES * 0.8) {
         const targetRows = Math.floor(MAX_SNAPSHOT_BYTES * 0.9 / Math.max(1, actualBytesPerRow));
-        expandedLines = Math.min(availableScrollback, Math.max(lines, targetRows - this.rows));
+        expandedLines = Math.min(availableScrollback, Math.max(lines2, targetRows - this.rows));
       }
-      if (expandedLines > lines) {
-        lines = expandedLines;
-        screen = this.serializer.serialize({ scrollback: lines });
+      if (expandedLines > lines2) {
+        lines2 = expandedLines;
+        screen = this.serializer.serialize({ scrollback: lines2 });
         bytes = Buffer.byteLength(screen);
-        this.recordSerializedDensity(bytes, lines);
+        this.recordSerializedDensity(bytes, lines2);
       }
     }
     let usedProportional = false;
-    while (bytes > MAX_SNAPSHOT_BYTES && lines > 0) {
+    while (bytes > MAX_SNAPSHOT_BYTES && lines2 > 0) {
       if (!usedProportional) {
         usedProportional = true;
-        lines = Math.max(0, Math.min(lines - 1, Math.floor(lines * MAX_SNAPSHOT_BYTES * 0.9 / bytes)));
+        lines2 = Math.max(0, Math.min(lines2 - 1, Math.floor(lines2 * MAX_SNAPSHOT_BYTES * 0.9 / bytes)));
       } else {
-        lines = Math.floor(lines / 2);
+        lines2 = Math.floor(lines2 / 2);
       }
-      screen = this.serializer.serialize({ scrollback: lines });
+      screen = this.serializer.serialize({ scrollback: lines2 });
       bytes = Buffer.byteLength(screen);
-      this.recordSerializedDensity(bytes, lines);
+      this.recordSerializedDensity(bytes, lines2);
     }
     if (bytes > MAX_SNAPSHOT_BYTES) throw new RpcError("TERMINAL_BUFFER_EXCEEDED", "The terminal screen exceeds the recovery limit.");
     this.cachedSnapshot = { sequence: this.sequence, cols: this.cols, rows: this.rows, screen, bytes };
@@ -127449,8 +127573,8 @@ var RemoteTerminalController = class {
           dirty = false;
           yield this.roster(sessionId);
         } else {
-          await new Promise((resolve13) => {
-            wake = resolve13;
+          await new Promise((resolve14) => {
+            wake = resolve14;
           });
           wake = void 0;
         }
@@ -127671,7 +127795,7 @@ var AsyncQueue = class {
     const value = this.values.shift();
     if (value !== void 0) return Promise.resolve({ done: false, value });
     if (this.ended) return Promise.resolve({ done: true, value: void 0 });
-    return new Promise((resolve13) => this.waiters.push(resolve13));
+    return new Promise((resolve14) => this.waiters.push(resolve14));
   }
   [Symbol.asyncIterator]() {
     return this;
@@ -127811,14 +127935,14 @@ var WorkspaceBridge = class {
         const lineOffset = Math.max(1, offset2);
         let pageStart = 0;
         let pageEnd = 0;
-        let lines = 0;
-        for (let line = 1; pageEnd < text.length && lines < limit; line++) {
+        let lines2 = 0;
+        for (let line = 1; pageEnd < text.length && lines2 < limit; line++) {
           const newline = text.indexOf("\n", pageEnd);
           pageEnd = newline === -1 ? text.length : newline + 1;
           if (line < lineOffset) pageStart = pageEnd;
-          else lines++;
+          else lines2++;
         }
-        return { ok: true, value: { absolutePath, version: version3, text: text.slice(pageStart, pageEnd), offset: lineOffset, lines, eof: pageEnd === text.length } };
+        return { ok: true, value: { absolutePath, version: version3, text: text.slice(pageStart, pageEnd), offset: lineOffset, lines: lines2, eof: pageEnd === text.length } };
       }
       const slice = text.slice(offset2, offset2 + limit);
       return { ok: true, value: { absolutePath, version: version3, text: slice, offset: offset2, lines: slice.split("\n").length, eof: offset2 + slice.length >= text.length } };
@@ -128837,13 +128961,13 @@ var KimiAcpClient = class extends ClaudeAcpClient {
 function raceAbortSignal(promise2, signal) {
   if (!signal) return promise2;
   if (signal.aborted) return Promise.reject(abortReasonError(signal));
-  return new Promise((resolve13, reject) => {
+  return new Promise((resolve14, reject) => {
     const onAbort = () => reject(abortReasonError(signal));
     signal.addEventListener("abort", onAbort, { once: true });
     promise2.then(
       (value) => {
         signal.removeEventListener("abort", onAbort);
-        resolve13(value);
+        resolve14(value);
       },
       (error62) => {
         signal.removeEventListener("abort", onAbort);
@@ -129215,7 +129339,7 @@ var TranscriptWatcher = class extends EventEmitter2 {
         await this.consumeText(this.decoder.write(buffer3.subarray(0, bytesRead)));
         if (roundBytes >= READ_ROUND_BYTES) {
           roundBytes = 0;
-          await new Promise((resolve13) => setImmediate(resolve13));
+          await new Promise((resolve14) => setImmediate(resolve14));
         }
       }
     } finally {
@@ -129332,7 +129456,7 @@ var TranscriptWatcher = class extends EventEmitter2 {
     let lineBytes = 0;
     let skipLine = false;
     let cursorSafe = true;
-    const parseLine = () => {
+    const parseLine2 = () => {
       if (skipLine) return void 0;
       const text = (parts.join("") + decoder2.end()).trim();
       if (!text) return void 0;
@@ -129361,7 +129485,7 @@ var TranscriptWatcher = class extends EventEmitter2 {
           }
         }
         if (lineEnd === bytesRead) break;
-        const match = parseLine();
+        const match = parseLine2();
         if (match !== void 0) return { record: match, nextOffset: position + lineEnd + 1, cursorSafe };
         decoder2 = new StringDecoder("utf8");
         parts = [];
@@ -129373,10 +129497,10 @@ var TranscriptWatcher = class extends EventEmitter2 {
       roundBytes += bytesRead;
       if (roundBytes >= READ_ROUND_BYTES) {
         roundBytes = 0;
-        await new Promise((resolve13) => setImmediate(resolve13));
+        await new Promise((resolve14) => setImmediate(resolve14));
       }
     }
-    if (!this.closed) return { record: parseLine(), nextOffset: position, cursorSafe };
+    if (!this.closed) return { record: parseLine2(), nextOffset: position, cursorSafe };
     return { nextOffset: position, cursorSafe: false };
   }
 };
@@ -129635,15 +129759,15 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
     }
     if (method === "session/prompt") {
       const p = params;
-      let promptText = p.prompt.filter((item) => item.type === "text").map((item) => item.text ?? "").join("\n");
+      let promptText2 = p.prompt.filter((item) => item.type === "text").map((item) => item.text ?? "").join("\n");
       const images = p.prompt.filter((item) => item.type === "image").map(parseAcpImage);
       if (images.length > 0) {
         if (images.length > 4) throw new AntigravityAcpError("INVALID_MESSAGE", "Too many AGY image attachments.");
         if (this.currentPromptPending) throw new AntigravityAcpError("PROMPT_IN_PROGRESS", "Another prompt is already in progress.");
         const paths = await stageAgyImages(p.sessionId, images);
-        promptText = agyImagePrompt(promptText, paths);
+        promptText2 = agyImagePrompt(promptText2, paths);
       }
-      return this.sendPrompt(p.sessionId, promptText, timeoutMs ?? ACP_PROMPT_TIMEOUT_MS2);
+      return this.sendPrompt(p.sessionId, promptText2, timeoutMs ?? ACP_PROMPT_TIMEOUT_MS2);
     }
     throw new AntigravityAcpError("METHOD_NOT_SUPPORTED", `Method ${method} is not supported by Antigravity ACP adapter.`);
   }
@@ -129695,7 +129819,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
   }
   async stopChildProcess(child) {
     if (!canSignalChild(child)) return;
-    await new Promise((resolve13) => {
+    await new Promise((resolve14) => {
       let settled = false;
       const finish = () => {
         if (settled) return;
@@ -129703,7 +129827,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
         clearTimeout(sigkillTimer);
         clearTimeout(fallbackTimer);
         child.removeListener("exit", onExit);
-        resolve13();
+        resolve14();
       };
       const onExit = () => finish();
       const sigkillTimer = setTimeout(() => {
@@ -129749,7 +129873,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
     const inFlightStart = this.startPromise;
     const child = this.process;
     this.process = void 0;
-    const childExit = !canSignalChild(child) ? Promise.resolve() : new Promise((resolve13) => {
+    const childExit = !canSignalChild(child) ? Promise.resolve() : new Promise((resolve14) => {
       const timer2 = setTimeout(() => {
         if (canSignalChild(child)) {
           try {
@@ -129757,18 +129881,18 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
           } catch {
           }
         }
-        resolve13();
+        resolve14();
       }, 2e3);
       timer2.unref?.();
       child.once("exit", () => {
         clearTimeout(timer2);
-        resolve13();
+        resolve14();
       });
       try {
         child.kill("SIGTERM");
       } catch {
         clearTimeout(timer2);
-        resolve13();
+        resolve14();
       }
     });
     await Promise.all([this.stopPending, childExit, inFlightStart?.catch(() => void 0)]);
@@ -129825,7 +129949,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
     let initResolved = false;
     let rejectInit;
     let onAbort;
-    const initPromise = new Promise((resolve13, reject) => {
+    const initPromise = new Promise((resolve14, reject) => {
       rejectInit = reject;
       const timer2 = setTimeout(() => {
         if (!initResolved) {
@@ -129854,7 +129978,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
               this.activeConversationId = conversationId;
               this.attachWatcher(conversationId);
             }
-            resolve13();
+            resolve14();
           }
         });
       };
@@ -129945,13 +130069,13 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
       if (onAbort) this.startupAbort.signal.removeEventListener("abort", onAbort);
     }
   }
-  sendPrompt(sessionId, promptText, timeoutMs) {
+  sendPrompt(sessionId, promptText2, timeoutMs) {
     if (this.currentPromptPending) {
       throw new AntigravityAcpError("PROMPT_IN_PROGRESS", "Another prompt is already in progress.");
     }
     const selected = this.selections.get(sessionId);
     if (selected) this.emitNotification("session/update", { sessionId, update: { sessionUpdate: "model_selection", selected } });
-    return new Promise((resolve13, reject) => {
+    return new Promise((resolve14, reject) => {
       const timer2 = setTimeout(() => {
         if (this.currentPromptPending) {
           this.currentPromptPending = void 0;
@@ -129959,10 +130083,10 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
         }
       }, timeoutMs);
       timer2.unref?.();
-      this.currentPromptPending = { sessionId, resolve: resolve13, reject, timer: timer2 };
+      this.currentPromptPending = { sessionId, resolve: resolve14, reject, timer: timer2 };
       const payload = {
         event: "user",
-        message: { content: promptText }
+        message: { content: promptText2 }
       };
       const data2 = Buffer10.from(`${JSON.stringify(payload)}
 `, "utf8");
@@ -130333,12 +130457,12 @@ function isNativeRecord(value) {
 }
 async function opencodeLoopbackPort() {
   const server = createServer3();
-  await new Promise((resolve13, reject) => {
+  await new Promise((resolve14, reject) => {
     server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => resolve13());
+    server.listen(0, "127.0.0.1", () => resolve14());
   });
   const address2 = server.address();
-  await new Promise((resolve13, reject) => server.close((error62) => error62 ? reject(error62) : resolve13()));
+  await new Promise((resolve14, reject) => server.close((error62) => error62 ? reject(error62) : resolve14()));
   if (!address2 || typeof address2 === "string") throw unavailable();
   return address2.port;
 }
@@ -130799,7 +130923,7 @@ var OpencodeAcpClient = class _OpencodeAcpClient {
     const history2 = this.historyStop?.();
     const child = this.process;
     this.process = void 0;
-    const childExit = !canSignalChild(child) ? Promise.resolve() : new Promise((resolve13) => {
+    const childExit = !canSignalChild(child) ? Promise.resolve() : new Promise((resolve14) => {
       const timer2 = setTimeout(() => {
         if (canSignalChild(child)) {
           try {
@@ -130807,18 +130931,18 @@ var OpencodeAcpClient = class _OpencodeAcpClient {
           } catch {
           }
         }
-        resolve13();
+        resolve14();
       }, 2e3);
       timer2.unref?.();
       child.once("exit", () => {
         clearTimeout(timer2);
-        resolve13();
+        resolve14();
       });
       try {
         child.kill("SIGTERM");
       } catch {
         clearTimeout(timer2);
-        resolve13();
+        resolve14();
       }
     });
     await Promise.all([history2, childExit, ...this.retiringHistoryStops, inFlightStart?.catch(() => void 0)]);
@@ -136763,8 +136887,8 @@ var HostLogStore = class {
       if (this.clearedBeforeInit || info.size === 0) return;
       const text = await readTailUtf8(this.filePath, info.size, TAIL_READ_BYTES);
       if (this.clearedBeforeInit) return;
-      const lines = text.split(/\r?\n/).filter((line) => line.length > 0);
-      const tail = lines.slice(-this.maxEntries);
+      const lines2 = text.split(/\r?\n/).filter((line) => line.length > 0);
+      const tail = lines2.slice(-this.maxEntries);
       const parsed = [];
       let seqBase = 1;
       for (const line of tail) {
@@ -137172,7 +137296,7 @@ var DshWebLanPeer = class {
         server.close();
         for (const socket of sockets) socket.destroy();
       }, { once: true });
-      await new Promise((resolve13, reject) => {
+      await new Promise((resolve14, reject) => {
         const cancelled = () => reject(new Error("LAN Web closed"));
         signal.addEventListener("abort", cancelled, { once: true });
         server.once("error", (error62) => {
@@ -137180,7 +137304,7 @@ var DshWebLanPeer = class {
         });
         server.listen({ host: address2, port: 0, signal }, () => {
           signal.removeEventListener("abort", cancelled);
-          resolve13();
+          resolve14();
         });
       });
       const bound = server.address();
@@ -137551,7 +137675,7 @@ var LanUploadHost = class {
     const entry2 = { server, wss, sessionId: p.sessionId, uploadId: p.uploadId, used: false, opened: false, committed: false, disposed: false, queuedBytes: 0, requests: 0 };
     this.entries.add(entry2);
     try {
-      await new Promise((resolve13, reject) => {
+      await new Promise((resolve14, reject) => {
         entry2.rejectBinding = () => reject(unavailable2());
         server.once("error", reject);
         server.listen(0, p.address, () => {
@@ -137560,7 +137684,7 @@ var LanUploadHost = class {
           if (entry2.disposed) {
             server.close();
             reject(unavailable2());
-          } else resolve13();
+          } else resolve14();
         });
       });
       if (!this.live() || entry2.disposed) throw unavailable2();
@@ -137635,7 +137759,7 @@ var LanUploadHost = class {
     const send = async (message) => {
       for (const frame of outgoing.encode(encodeMessage(message))) {
         if (!this.live() || entry2.disposed || socket.readyState !== import_websocket.default.OPEN) throw unavailable2();
-        await new Promise((resolve13, reject) => socket.send(noise.encrypt(frame), { binary: true }, (error62) => error62 ? reject(error62) : resolve13()));
+        await new Promise((resolve14, reject) => socket.send(noise.encrypt(frame), { binary: true }, (error62) => error62 ? reject(error62) : resolve14()));
       }
     };
     const touch = () => {
@@ -138339,8 +138463,8 @@ var RelayCatalogues = class {
   wait(bytes) {
     if (this.pending.length >= 8 || this.bytes + bytes > 16 * 1024 * 1024) return void 0;
     this.bytes += bytes;
-    return new Promise((resolve13) => {
-      this.pending.push({ bytes, ready: resolve13 });
+    return new Promise((resolve14) => {
+      this.pending.push({ bytes, ready: resolve14 });
       if (this.pending.length === 1) this.next();
       else if (this.channel.mode !== "Relay") this.schedule();
     });
@@ -138793,6 +138917,7 @@ var GO_TIMING_ENDPOINTS = /* @__PURE__ */ new Set([
   "session/projections",
   "agentBackends/watch",
   "agentBackends/call",
+  "agentBackends/image",
   "workspace/follow",
   "session/control",
   "pluginManager/listPlugins",
@@ -139125,8 +139250,8 @@ var TransportUpgradeHost = class {
     }
     let answerResolve;
     let answerReject;
-    const answerReady = new Promise((resolve13, reject) => {
-      answerResolve = resolve13;
+    const answerReady = new Promise((resolve14, reject) => {
+      answerResolve = resolve14;
       answerReject = reject;
     });
     const rtc = new DshRtcDataChannelTransport({
@@ -139250,7 +139375,7 @@ var TransportUpgradeHost = class {
         const details2 = await attempt.rtc.connectionDetails().catch(() => void 0);
         verifiedMode = details2?.mode;
         if (verifiedMode !== void 0) break;
-        if (i < 4) await new Promise((resolve13) => setTimeout(resolve13, 40));
+        if (i < 4) await new Promise((resolve14) => setTimeout(resolve14, 40));
       }
       if (this.closed || this.candidate !== attempt) {
         await this.disposeAttempt(attempt, true);
@@ -139866,7 +139991,7 @@ var HostServerConnection = class {
     let socketError;
     let lastSocketErrorReason;
     let messageQueue = Promise.resolve();
-    await new Promise((resolve13, reject) => {
+    await new Promise((resolve14, reject) => {
       let settled = false;
       let closing = false;
       let upgradeTimer;
@@ -139909,7 +140034,7 @@ var HostServerConnection = class {
         const preserve = this.config.reconnect.enabled && !this.stopped && !this.reconnectRequested && (error62 === void 0 ? retainOnClose : isRetryable(error62)) && !invalidControl && !TERMINAL_AUTH_ERRORS.has(this.terminalError ?? "") && [...this.tunnels.values()].some((tunnel) => tunnel.lease?.canDetach());
         const cleanup = preserve ? Promise.all([...this.tunnels.values()].filter((tunnel) => !tunnel.lease?.canDetach()).map((tunnel) => this.dropTunnel(tunnel.connectionId))) : this.dropTunnels();
         const invalidate = reroute || !acknowledged && !this.stopped && isGatewayHandshakeFailure(error62) ? this.api.forgetHostGateway() : Promise.resolve();
-        void Promise.allSettled([invalidate, cleanup]).finally(() => error62 === void 0 ? resolve13() : reject(error62));
+        void Promise.allSettled([invalidate, cleanup]).finally(() => error62 === void 0 ? resolve14() : reject(error62));
       };
       let forceDrainWake;
       const handleClose = (event2, forced = false) => {
@@ -139931,9 +140056,9 @@ var HostServerConnection = class {
             let drainTimer;
             await Promise.race([
               messageQueue.catch(() => void 0),
-              new Promise((resolve14) => {
-                forceDrainWake = resolve14;
-                drainTimer = setTimeout(resolve14, 50);
+              new Promise((resolve15) => {
+                forceDrainWake = resolve15;
+                drainTimer = setTimeout(resolve15, 50);
               })
             ]);
             if (drainTimer !== void 0) clearTimeout(drainTimer);
@@ -140544,6 +140669,7 @@ var HostServerConnection = class {
       });
       tunnel.lease.start();
     }
+    if (mode2 === "Relay" && process.env.DSH_GO_OWNER_WATCH === "1") tunnel.goRelayReadyAt = performance.now();
     this.logger.info("authenticated peer channel ready", {
       connectionId: shortId3(tunnel.connectionId),
       peerDeviceId: shortId3(tunnel.peer.deviceId),
@@ -140960,7 +141086,7 @@ var HostServerConnection = class {
     const socket = this.createWebSocket(assignment.relayEndpoint);
     socket.binaryType = "arraybuffer";
     tunnel.dataSocket = socket;
-    const opening = new Promise((resolve13, reject) => {
+    const opening = new Promise((resolve14, reject) => {
       let settled = false;
       const timer2 = setTimeout(() => finish(new Error("Relay data attach timed out")), 15e3);
       const finish = (error62) => {
@@ -140970,7 +141096,7 @@ var HostServerConnection = class {
         if (tunnel.abortDataSocketOpen === abort) tunnel.abortDataSocketOpen = void 0;
         if (tunnel.dataSocketOpening === opening) tunnel.dataSocketOpening = void 0;
         if (error62 === void 0) {
-          resolve13();
+          resolve14();
         } else {
           if (!tunnel.dataReady) this.retireDataSocket(tunnel, socket);
           reject(error62);
@@ -141011,13 +141137,13 @@ var HostServerConnection = class {
           void this.handleDataSocketFrame(tunnel, socket, frame.type, frame.payload).catch((error62) => {
             finish(asError2(error62));
             if (tunnel.dataSocket === socket && tunnel.transport === "relay") {
-              void this.dropTunnel(tunnel.connectionId, "CONNECTION_FAILED");
+              void this.dropRelay(tunnel, "frame-dispatch");
             }
           });
         } catch (error62) {
           finish(asError2(error62));
           if (tunnel.dataSocket === socket && tunnel.transport === "relay") {
-            void this.dropTunnel(tunnel.connectionId, "CONNECTION_FAILED");
+            void this.dropRelay(tunnel, "frame-decode");
           }
         }
       };
@@ -141025,20 +141151,36 @@ var HostServerConnection = class {
         if (tunnel.dataSocket !== socket) return;
         finish(new Error("Relay data socket failed"));
       };
-      socket.onclose = () => {
+      socket.onclose = (event2) => {
         if (tunnel.dataSocket !== socket) return;
         if (!tunnel.dataReady) finish(new Error("Relay data socket closed before attach"));
-        else if (tunnel.transport === "relay") void this.dropTunnel(tunnel.connectionId, "CONNECTION_FAILED");
+        else if (tunnel.transport === "relay") void this.dropRelay(tunnel, "socket-close", event2?.code);
         else this.retireDataSocket(tunnel, socket);
       };
     });
     tunnel.dataSocketOpening = opening;
     await opening;
   }
+  // Record the first observed signal, not a guess about which peer initiated
+  // the disconnect. Do not log a socket reason, exception, frame or identity.
+  dropRelay(tunnel, cause, code) {
+    if (this.tunnels.get(tunnel.connectionId) !== tunnel) return Promise.resolve();
+    if (process.env.DSH_GO_OWNER_WATCH === "1") {
+      try {
+        this.logger.info("Go Relay data channel ended", {
+          cause,
+          ...tunnel.goRelayReadyAt === void 0 ? {} : { elapsedMs: Math.round(performance.now() - tunnel.goRelayReadyAt) },
+          ...typeof code === "number" && Number.isInteger(code) && code >= 1e3 && code <= 4999 ? { wsCode: code } : {}
+        });
+      } catch {
+      }
+    }
+    return this.dropTunnel(tunnel.connectionId, "CONNECTION_FAILED");
+  }
   async handleDataSocketFrame(tunnel, socket, type, payload) {
     if (this.tunnels.get(tunnel.connectionId) !== tunnel || tunnel.dataSocket !== socket) return;
     if (type === "relay.detach") {
-      if (tunnel.transport === "relay") await this.dropTunnel(tunnel.connectionId, "CONNECTION_FAILED");
+      if (tunnel.transport === "relay") await this.dropRelay(tunnel, "relay-detach");
       else this.retireDataSocket(tunnel, socket);
       return;
     }
@@ -141147,7 +141289,7 @@ var HostServerConnection = class {
     }
     this.awaitingCredentialRenewal = true;
     try {
-      return await new Promise((resolve13) => {
+      return await new Promise((resolve14) => {
         let settled = false;
         let timer2;
         const finish = (renewed) => {
@@ -141158,7 +141300,7 @@ var HostServerConnection = class {
             timer2 = void 0;
           }
           if (this.retryWake === wake) this.retryWake = void 0;
-          resolve13(renewed);
+          resolve14(renewed);
         };
         const check2 = async () => {
           if (settled) return;
@@ -141215,14 +141357,14 @@ var HostServerConnection = class {
   waitBeforeRetry() {
     const delay2 = Math.round(Math.random() * this.config.reconnect.maxDelayMs);
     this.logger.debug("server control reconnect scheduled", { delayMs: delay2 });
-    return new Promise((resolve13) => {
+    return new Promise((resolve14) => {
       const timer2 = setTimeout(() => {
         this.retryWake = void 0;
-        resolve13();
+        resolve14();
       }, delay2);
       this.retryWake = () => {
         clearTimeout(timer2);
-        resolve13();
+        resolve14();
       };
     });
   }
@@ -142564,7 +142706,7 @@ function waitWithSignal(promise2, signal) {
   if (signal.aborted) {
     return Promise.reject(signal.reason ?? new DOMException("The operation was aborted.", "AbortError"));
   }
-  return new Promise((resolve13, reject) => {
+  return new Promise((resolve14, reject) => {
     let settled = false;
     const onAbort = () => {
       if (settled) return;
@@ -142577,7 +142719,7 @@ function waitWithSignal(promise2, signal) {
         if (settled) return;
         settled = true;
         signal.removeEventListener("abort", onAbort);
-        resolve13(value);
+        resolve14(value);
       },
       (error62) => {
         if (settled) return;
@@ -142949,6 +143091,13 @@ var HarnessRemoteBridge = class {
     if ((params.endpoint === "remoteUploads/upload" || params.endpoint === "remoteImages/upload") && this.uploadAttachment !== void 0) {
       const payload = external_exports.object({ args: external_exports.unknown() }).strict().parse(params.payload);
       return { ok: true, value: await this.uploadAttachment(payload.args) };
+    }
+    if (this.hive && params.endpoint === "agentBackends/image") {
+      this.lifetime.signal.throwIfAborted();
+      const image = await this.hive.image(params.payload);
+      this.lifetime.signal.throwIfAborted();
+      if (!image) throw new RpcError("NOT_FOUND", "Image unavailable for this conversation.");
+      return { ok: true, value: image };
     }
     if (this.hive && params.endpoint === "agentBackends/call") {
       this.lifetime.signal.throwIfAborted();
@@ -143430,12 +143579,12 @@ var HarnessRemoteBridge = class {
     } catch (error62) {
       if (!await this.canUseIdleRemoteEvents(error62, signal)) throw error62;
       yield { type: "ready", clientId: randomUUID25(), host: { home: homedir11() } };
-      await new Promise((resolve13) => {
+      await new Promise((resolve14) => {
         if (signal.aborted) {
-          resolve13();
+          resolve14();
           return;
         }
-        signal.addEventListener("abort", () => resolve13(), { once: true });
+        signal.addEventListener("abort", () => resolve14(), { once: true });
       });
       return;
     }
@@ -143678,8 +143827,8 @@ var HarnessRemoteBridge = class {
     const transferId2 = randomUUID25();
     const totalChunks = Math.ceil(bytes.byteLength / HARNESS_API_TRANSFER_CHUNK_BYTES);
     let finish;
-    const completed = new Promise((resolve13, reject) => {
-      finish = (error62) => error62 === void 0 ? resolve13() : reject(error62);
+    const completed = new Promise((resolve14, reject) => {
+      finish = (error62) => error62 === void 0 ? resolve14() : reject(error62);
     });
     void completed.catch(() => void 0);
     const transfer = this.transfers.registerOutgoing(transferId2, bytes, totalChunks, finish);
@@ -143789,8 +143938,8 @@ var HarnessRemoteBridge = class {
     let safeRel;
     if (rawBaseFile !== void 0) {
       const path = typeof args.path === "string" ? args.path : "";
-      const relative9 = path.replaceAll("\\", "/");
-      if (relative9.length === 0 || relative9.startsWith("/") || /^[a-z][a-z\d+.-]*:/iu.test(relative9) || relative9.includes("\0")) {
+      const relative10 = path.replaceAll("\\", "/");
+      if (relative10.length === 0 || relative10.startsWith("/") || /^[a-z][a-z\d+.-]*:/iu.test(relative10) || relative10.includes("\0")) {
         throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
       }
       const baseSegments = process.platform === "win32" ? rawBaseFile.replaceAll("\\", "/").split("/") : rawBaseFile.split("/");
@@ -143800,7 +143949,7 @@ var HarnessRemoteBridge = class {
       const safeBaseRel = await verify(external?.path ?? rawBaseFile);
       const baseCandidate = resolve12(root2, safeBaseRel);
       const baseDir = dirname12(baseCandidate);
-      if (external && relative9.split("/").includes("..")) {
+      if (external && relative10.split("/").includes("..")) {
         throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
       }
       const targetCandidate = resolve12(baseDir, path);
@@ -144413,8 +144562,8 @@ var RemoteCompactionOperations = class {
   createOperation(params, owner, budgetMs) {
     let resolveCommandSettled = () => {
     };
-    const commandSettled = new Promise((resolve13) => {
-      resolveCommandSettled = resolve13;
+    const commandSettled = new Promise((resolve14) => {
+      resolveCommandSettled = resolve14;
     });
     return {
       operationId: randomUUID26(),
@@ -144748,14 +144897,14 @@ function sanitizeMessage(message) {
   return message.length <= 2e3 ? message : `${message.slice(0, 2e3)}\u2026`;
 }
 function waitWithTimeout(promise2, ms) {
-  return new Promise((resolve13) => {
+  return new Promise((resolve14) => {
     const timer2 = setTimeout(() => {
-      resolve13();
+      resolve14();
     }, ms);
     timer2.unref?.();
     void promise2.finally(() => {
       clearTimeout(timer2);
-      resolve13();
+      resolve14();
     });
   });
 }
@@ -145112,10 +145261,10 @@ var HiveFeeds = class {
           return;
         }
         if (!first2 && sent === feed.head && !reader.dirty) {
-          await new Promise((resolve13) => {
+          await new Promise((resolve14) => {
             reader.wake = () => {
               reader.wake = void 0;
-              resolve13();
+              resolve14();
             };
           });
           continue;
@@ -145292,13 +145441,13 @@ var HiveFeeds = class {
           break;
         }
         if (frames.length) yield { frames };
-        else await new Promise((resolve13) => {
+        else await new Promise((resolve14) => {
           const timer2 = Number.isFinite(deadline) ? setTimeout(() => link3.wake?.(), deadline - now) : void 0;
           timer2?.unref?.();
           link3.wake = () => {
             clearTimeout(timer2);
             link3.wake = void 0;
-            resolve13();
+            resolve14();
           };
         });
       }
@@ -145408,13 +145557,13 @@ var DshSession = class {
     if (this.answered.has(eventId)) return true;
     const match = () => Array.from(this.asked).find(([, ask]) => ask.callId === callId2 && ask.toolName === toolName);
     if (!match() && !signal.aborted && !this.stop.signal.aborted) {
-      await new Promise((resolve13) => {
+      await new Promise((resolve14) => {
         const done = () => {
           clearTimeout(timer2);
           this.waiting.delete(check2);
           signal.removeEventListener("abort", done);
           this.stop.signal.removeEventListener("abort", done);
-          resolve13();
+          resolve14();
         };
         const check2 = () => {
           if (this.pending !== pending || match()) done();
@@ -146143,6 +146292,12 @@ var CodexObservers = class {
   has(key) {
     return this.rows.has(key);
   }
+  inputState(key) {
+    const row = this.rows.get(key);
+    if (row && !row.readOnly && !row.archived && !row.promoting) {
+      return { cwd: row.cwd, feed: row.feed, active: row.active, finished: row.lastFinishedTurnId, busy: !!row.active };
+    }
+  }
   draft(key) {
     const row = this.rows.get(key);
     if (!row?.active || row.promoting || row.readOnly || !row.turn || !row.draft) return;
@@ -146227,6 +146382,8 @@ var CodexObservers = class {
     const appended = previous && previous.every((value, i) => value === signature[i]) ? events.slice(previous.length) : previous && source === "poll" ? lateDesktopReplies(row, history2, signature, previous) : void 0;
     const changed = !appended || appended.length > 0 || history2.activeTurnId !== row.active || history2.title !== row.title;
     row.active = history2.activeTurnId;
+    if (row.lastFinishedTurnId !== history2.lastFinishedTurnId) this.feeds.wakeOwner(row.feed);
+    row.lastFinishedTurnId = history2.lastFinishedTurnId;
     row.desktopActivity = history2.desktopActivity;
     row.unlisten?.();
     row.turn = history2.turn;
@@ -146397,10 +146554,64 @@ var CodexObservers = class {
   }
 };
 
+// packages/plugin/src/hive/go-followups.ts
+var GoFollowups = class {
+  waiting = /* @__PURE__ */ new Map();
+  get(peer, key) {
+    return this.waiting.get(JSON.stringify([peer, key]));
+  }
+  // Bind a private reader only to the current entry. Its disposer never
+  // retains the prompt, or the connection callback once taken or expired.
+  notifyExpiry(peer, key, onExpire) {
+    const listeners = this.get(peer, key)?.listeners;
+    if (!listeners) return () => {
+    };
+    const token = Symbol();
+    listeners.set(token, onExpire);
+    return () => {
+      listeners.delete(token);
+    };
+  }
+  put(peer, key, cwd2, after, input4) {
+    const id7 = JSON.stringify([peer, key]);
+    if (this.waiting.size >= 16 || this.waiting.has(id7)) return false;
+    const listeners = /* @__PURE__ */ new Map();
+    const expires = setTimeout(() => {
+      if (this.waiting.get(id7)?.listeners !== listeners) return;
+      this.waiting.delete(id7);
+      for (const notify of listeners.values()) {
+        try {
+          notify();
+        } catch {
+        }
+      }
+      listeners.clear();
+    }, 15 * 6e4);
+    expires.unref?.();
+    this.waiting.set(id7, { after, cwd: cwd2, input: input4, expires, listeners });
+    return true;
+  }
+  take(peer, key, entry2) {
+    const id7 = JSON.stringify([peer, key]);
+    if (this.waiting.get(id7) !== entry2) return false;
+    this.waiting.delete(id7);
+    clearTimeout(entry2.expires);
+    entry2.listeners.clear();
+    return true;
+  }
+};
+function pendingEvent(input4) {
+  return {
+    type: "pending.changed",
+    items: input4 ? [{ id: input4.clientMessageId, placement: "followup", text: promptLabel(input4.text, input4.images?.length ?? 0) }] : []
+  };
+}
+
 // packages/plugin/src/hive/codex-submissions.ts
 var SubmissionUnknown = class extends Error {
 };
 var CodexSubmissions = class {
+  followups = new GoFollowups();
   entries = /* @__PURE__ */ new Map();
   // Only the turn/start reply ties an initiating phone message to a native
   // turn. A desktop notification, matching text or a timeout is insufficient.
@@ -146447,6 +146658,218 @@ var CodexSubmissions = class {
   }
 };
 
+// packages/plugin/src/hive/go-desktop-pictures.ts
+import { createHash as createHash13 } from "node:crypto";
+import { open as open9, realpath as realpath13 } from "node:fs/promises";
+import { homedir as homedir12 } from "node:os";
+import { join as join24, relative as relative9, resolve as resolve13 } from "node:path";
+
+// packages/plugin/src/hive/go-pictures.ts
+import { createHash as createHash12 } from "node:crypto";
+var maxCachedBytes = 24 * 1024 * 1024;
+var maxEncodedLength = Math.ceil(goPictureBytes / 3) * 4;
+var dataPrefix = /^data:(image\/(?:png|jpeg|webp));base64,/u;
+function embeddedImage(block) {
+  if (block.type !== "image" && block.type !== "input_image") return;
+  let mediaType = string4(block.mediaType) ?? string4(block.mimeType);
+  let base643 = string4(block.data);
+  if (base643 === void 0) {
+    const url2 = string4(block.url) ?? string4(block.image_url) ?? string4(record5(block.image_url).url);
+    if (!url2 || url2.length > maxEncodedLength + 32) return;
+    const match = dataPrefix.exec(url2);
+    if (!match || mediaType !== void 0 && mediaType !== match[1]) return;
+    mediaType = match[1];
+    base643 = url2.slice(match[0].length);
+  }
+  if (base643.length > maxEncodedLength) return;
+  const result = goPictureInput.safeParse([{ mediaType, base64: base643 }]);
+  return result.success ? result.data[0] : void 0;
+}
+var GoPictures = class {
+  entries = /* @__PURE__ */ new Map();
+  bytes = 0;
+  project(key, content) {
+    const pictures = [];
+    for (const part of array2(content)) {
+      const image = embeddedImage(record5(part));
+      if (!image) continue;
+      const { mediaType, base64: base643 } = image;
+      const size2 = imageDimensions(mediaType, base643, goPictureBytes);
+      if (!size2) continue;
+      const id7 = createHash12("sha256").update(JSON.stringify([key, mediaType])).update(base643, "ascii").digest("hex");
+      if (!this.get(key, id7)) {
+        this.entries.set(id7, { key, base64: Buffer.from(base643, "ascii").toString("ascii") });
+        this.bytes += base643.length;
+        while (this.bytes > maxCachedBytes) {
+          const oldest = this.entries.keys().next().value;
+          this.bytes -= this.entries.get(oldest).base64.length;
+          this.entries.delete(oldest);
+        }
+      }
+      pictures.push({ id: id7, width: size2.width, height: size2.height, mediaType });
+      if (pictures.length === goImageLimits.maxImagesPerMessage) break;
+    }
+    return pictures;
+  }
+  get(key, id7) {
+    const entry2 = this.entries.get(id7);
+    if (!entry2 || entry2.key !== key) return;
+    this.entries.delete(id7);
+    this.entries.set(id7, entry2);
+    return { base64: entry2.base64 };
+  }
+  clear() {
+    this.entries.clear();
+    this.bytes = 0;
+  }
+};
+
+// packages/plugin/src/hive/go-desktop-pictures.ts
+function marker(key, text, path, ordinal) {
+  return createHash13("sha256").update(JSON.stringify([
+    key,
+    text.replace(/\r\n/g, "\n"),
+    path.replaceAll("\\", "/"),
+    ordinal
+  ])).digest("hex");
+}
+function parseLine(line) {
+  try {
+    return record5(JSON.parse(line.toString("utf8")));
+  } catch {
+    return {};
+  }
+}
+async function* lines(file2, check2) {
+  const max = 8 * 1024 * 1024;
+  const buffer3 = Buffer.alloc(512 * 1024);
+  let pending = [];
+  let length = 0;
+  const { size: size2 } = await file2.stat();
+  for (let pos = 0; pos < size2; ) {
+    check2();
+    const { bytesRead } = await file2.read(buffer3, 0, Math.min(buffer3.length, size2 - pos), pos);
+    if (!bytesRead) return;
+    pos += bytesRead;
+    const chunk = buffer3.subarray(0, bytesRead);
+    for (let start = 0; start < bytesRead; ) {
+      const end = chunk.indexOf(10, start);
+      const part = chunk.subarray(start, end < 0 ? bytesRead : end);
+      length += part.length;
+      if (end < 0) {
+        if (length <= max) pending.push(Buffer.from(part));
+        break;
+      }
+      if (length <= max) {
+        const line = pending.length ? Buffer.concat([...pending, part], length) : part;
+        const head = line.subarray(0, 256);
+        if (head.includes('"session_meta"') || head.includes('"response_item"') && head.includes('"user"') && line.includes('"input_image"')) yield parseLine(line);
+      }
+      pending = [];
+      length = 0;
+      start = end + 1;
+    }
+  }
+}
+async function rollout(path, threadId) {
+  if (typeof path !== "string" || !/^[a-f0-9-]{36}$/i.test(threadId)) return;
+  const sessions = join24(process.env.CODEX_HOME || join24(homedir12(), ".codex"), "sessions");
+  const valid = (root2, target3) => {
+    const name2 = relative9(root2, target3).replaceAll("\\", "/");
+    return /^\d{4}\/\d{2}\/\d{2}\/rollout-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-[a-f0-9-]{36}\.jsonl$/i.test(name2) && name2.endsWith("-" + threadId + ".jsonl");
+  };
+  if (!valid(resolve13(sessions), resolve13(path))) return;
+  const file2 = await realpath13(path);
+  if (!valid(await realpath13(sessions), file2)) return;
+  return open9(file2, "r");
+}
+var GoDesktopPictures = class {
+  cache = new GoPictures();
+  references = /* @__PURE__ */ new Map();
+  scans = /* @__PURE__ */ new Map();
+  project(key, content) {
+    const blocks = array2(content).map(record5);
+    const text = blocks.filter((b) => b.type === "text" || b.type === "input_text").map((b) => string4(b.text) ?? "").join("");
+    const refs = [];
+    for (const block of blocks) {
+      if (refs.length >= goImageLimits.maxImagesPerMessage) break;
+      if (block.type === "localImage" && typeof block.path === "string" && block.path) {
+        const id7 = marker(key, text, block.path, refs.length);
+        if (!this.references.has(id7)) this.references.set(id7, { key });
+        refs.push({ id: id7 });
+      } else {
+        for (const ref of this.cache.project(key, [block])) {
+          const id7 = String(ref.id);
+          this.references.set(id7, { key, embedded: id7 });
+          refs.push(ref);
+        }
+      }
+    }
+    return refs;
+  }
+  has(key, id7) {
+    return this.references.get(id7)?.key === key;
+  }
+  async read(key, id7, path, check2) {
+    const ref = this.references.get(id7);
+    if (!ref || ref.key !== key) return;
+    const cached2 = ref.embedded && this.cache.get(key, ref.embedded);
+    if (cached2) return cached2;
+    let scan = this.scans.get(key);
+    if (!scan) {
+      scan = this.scan(key, path, check2).finally(() => this.scans.delete(key));
+      this.scans.set(key, scan);
+    }
+    await scan;
+    check2();
+    if (!ref.embedded) return;
+    const result = this.cache.get(key, ref.embedded);
+    if (result) return result;
+    await this.scan(key, path, check2, id7);
+    return this.cache.get(key, ref.embedded);
+  }
+  async scan(key, path, check2, target3) {
+    const threadId = key.slice("codex/".length);
+    const file2 = await rollout(path, threadId);
+    if (!file2) return;
+    try {
+      let authorized = false;
+      for await (const line of lines(file2, check2)) {
+        const payload = record5(line.payload);
+        if (line.type === "session_meta") {
+          if (payload.id !== threadId) return;
+          authorized = true;
+          continue;
+        }
+        if (!authorized || line.type !== "response_item" || payload.type !== "message" || payload.role !== "user") continue;
+        const blocks = array2(payload.content).map(record5);
+        const text = blocks.filter((b) => b.type === "input_text" && !/^<image name=\[Image #\d+\] path="[^"\r\n]+">$|^<\/image>$/u.test(String(b.text))).map((b) => string4(b.text) ?? "").join("");
+        let index = 0;
+        for (const [i, block] of blocks.entries()) {
+          if (block.type !== "input_image") continue;
+          const ordinal = index++;
+          const name2 = /^<image name=\[Image #\d+\] path="([^"\r\n]+)">$/u.exec(String(blocks[i - 1]?.text))?.[1];
+          if (name2 && blocks[i + 1]?.text !== "</image>") continue;
+          const token = name2 ? marker(key, text, name2, ordinal) : void 0;
+          if (token && (!this.has(key, token) || target3 && target3 !== token)) continue;
+          const stored = this.cache.project(key, [block])[0];
+          if (!stored) continue;
+          const id7 = token ?? String(stored.id);
+          const ref = this.references.get(id7);
+          if (ref?.key === key) ref.embedded = String(stored.id);
+          if (id7 === target3) return;
+        }
+      }
+    } finally {
+      await file2.close();
+    }
+  }
+  clear() {
+    this.references.clear();
+    this.cache.clear();
+  }
+};
+
 // packages/plugin/src/hive/host.ts
 var maxDirectSessions = 8;
 var hiveKey = external_exports.string().min(1).max(256);
@@ -146487,8 +146910,8 @@ var hiveRequest = external_exports.discriminatedUnion("op", [
   external_exports.object({
     op: external_exports.literal("submit"),
     key: hiveSessionKey,
-    placement: external_exports.literal("turn").optional(),
-    input: external_exports.object({ text: external_exports.string().min(1).max(64 * 1024), clientMessageId: hiveKey }).strict()
+    placement: external_exports.enum(["turn", "followup"]).optional(),
+    input: external_exports.object({ text: external_exports.string().max(64 * 1024).default(""), clientMessageId: hiveKey, images: goImages.optional() }).strict().refine((input4) => !!input4.text.trim() || !!input4.images?.length)
   }).strict(),
   external_exports.object({ op: external_exports.literal("cancel"), key: hiveSessionKey, target: external_exports.object({ instanceId: hiveKey, turnToken: external_exports.number().int() }).strict().optional() }).strict(),
   external_exports.object({
@@ -146501,6 +146924,10 @@ var hiveRequest = external_exports.discriminatedUnion("op", [
   external_exports.object({ op: external_exports.literal("permission"), key: hiveSessionKey, requestId: hiveKey, decision: onceDecision }).strict()
 ]);
 var hiveEnvelope = external_exports.object({ args: external_exports.object({ request: hiveRequest }).strict() }).strict();
+var pictureEnvelope = external_exports.object({ args: external_exports.object({ request: external_exports.object({
+  key: hiveSessionKey,
+  id: external_exports.string().regex(/^[a-f0-9]{64}$/)
+}).strict() }).strict() }).strict();
 var ownerSubscription = external_exports.object({
   args: external_exports.object({ request: external_exports.object({ key: hiveSessionKey }).strict() }).strict()
 }).strict();
@@ -146556,7 +146983,9 @@ function rejectedRequest(payload, issue2, logger2) {
     hint = "Wait for the current turn to finish before sending another message.";
   } else if (field === "feed") {
     hint = "Reconnect to Hive in DSH Go before opening this session.";
-  } else if (issue2.code === "unrecognized_keys" && (operation === "room-say" && issue2.keys.includes("files") || operation === "submit" && issue2.keys.includes("images"))) {
+  } else if (field === "input" && issue2.path[3] === "images") {
+    hint = "Use up to four PNG, JPEG or WebP images totalling at most 1 MiB.";
+  } else if (issue2.code === "unrecognized_keys" && operation === "room-say" && issue2.keys.includes("files")) {
     hint = "Only text messages are supported here.";
   }
   if (operation !== "unknown") logger2?.warn("hive request rejected", { operation, field, reason });
@@ -146611,6 +147040,7 @@ var Session2 = class {
   seq = 0;
   busy = false;
   turnId;
+  lastFinishedTurnId;
   attempt;
   get canBypass() {
     return this.agent.id === "dsh" || !!this.agent.acp && (!this.options.length || this.nativeMode !== void 0);
@@ -146752,6 +147182,7 @@ var Session2 = class {
         this.message(string4(item.id) ?? this.attempt ?? String(this.turn), item.text);
       }
     } else if (method === "turn/completed" && this.busy) {
+      this.lastFinishedTurnId = turn.status === "completed" ? turnId ?? this.turnId : void 0;
       this.finish(turn.status === "completed" ? "completed" : turn.status === "interrupted" ? "cancelled" : "failed");
     }
   }
@@ -146789,6 +147220,7 @@ var HiveHost = class {
   feeds;
   guests;
   observers;
+  pictures = new GoDesktopPictures();
   deletedRooms = /* @__PURE__ */ new Set();
   changingRooms = /* @__PURE__ */ new Set();
   rooms = /* @__PURE__ */ new Map();
@@ -146938,13 +147370,83 @@ var HiveHost = class {
     if (hiveOnly) return this.watch(payload, signal);
     logger2?.info("Go chat channel negotiated");
     return (async function* () {
-      await new Promise((resolve13) => setImmediate(resolve13));
+      await new Promise((resolve14) => setImmediate(resolve14));
       if (!signal.aborted) yield { v: 0 };
     })();
   }
+  // Never add private attachment capabilities to the shared Hive feed.
+  inputState(key) {
+    if (!this.directGo || this.closed || !key.startsWith("codex/")) return;
+    const session2 = this.sessions.get(key);
+    if (!session2) return this.observers.inputState(key);
+    if (session2.agent.id !== "codex" || session2.visitor || session2.room) return;
+    return { cwd: session2.cwd, feed: session2.feed, active: session2.turnId, busy: session2.busy, finished: session2.lastFinishedTurnId };
+  }
+  async image(payload) {
+    const request2 = pictureEnvelope.safeParse(payload);
+    if (!request2.success || !this.peer.readHivePicture) return;
+    const { key, id: id7 } = request2.data.args.request;
+    const scope3 = this.inputState(key);
+    if (!scope3 || !this.pictures.has(key, id7)) return;
+    try {
+      this.agent("codex");
+      const result = await this.peer.readHivePicture(key.slice("codex/".length), scope3.cwd, (path, check2) => this.pictures.read(key, id7, path, () => {
+        check2();
+        this.lifetime.signal.throwIfAborted();
+        this.ownerLifetime.signal.throwIfAborted();
+      }));
+      if (this.inputState(key)?.feed === scope3.feed) return result;
+    } catch {
+    }
+  }
+  inputView(view2) {
+    if (typeof view2.key !== "string" || !this.inputState(view2.key)) return view2;
+    return { ...view2, capabilities: { ...record5(view2.capabilities), images: goImageLimits, queues: true } };
+  }
+  submitGo(req) {
+    const scope3 = this.inputState(req.key);
+    const queue = this.submissions.followups;
+    if (!this.directGo || !scope3 && (req.input.images || req.placement === "followup")) {
+      return Promise.resolve({ accepted: false, reason: "\u5F53\u524D\u4F1A\u8BDD\u4E0D\u53EF\u5199\uFF0C\u8BF7\u91CD\u65B0\u8FDE\u63A5\u53EF\u5199\u7684 Codex \u5BF9\u8BDD\u3002" });
+    }
+    if (queue.get(this.peerDeviceId, req.key)) {
+      return Promise.resolve({ accepted: false, reason: "\u5DF2\u6709\u4E00\u6761\u6D88\u606F\u5728\u6392\u961F\uFF0C\u8BF7\u7A0D\u540E\u518D\u53D1\u3002" });
+    }
+    if (scope3?.busy && req.placement === "followup") {
+      if (!scope3.active || !this.feeds.ownerWatched(scope3.feed) || !queue.put(this.peerDeviceId, req.key, scope3.cwd, scope3.active, req.input)) {
+        return Promise.resolve({ accepted: false, reason: "\u5F53\u524D\u65E0\u6CD5\u6392\u961F\uFF0C\u8BF7\u7B49\u672C\u8F6E\u7ED3\u675F\u540E\u518D\u53D1\u3002" });
+      }
+      this.feeds.wakeOwner(scope3.feed);
+      return Promise.resolve({ accepted: true });
+    }
+    return this.dispatch(req);
+  }
+  // Drain only on an authenticated watch, after a positive matching turn
+  // boundary. A stale desktop activity timeout is never proof of completion.
+  async drainGo(key, signal) {
+    const queue = this.submissions.followups;
+    const waiting = queue.get(this.peerDeviceId, key);
+    const scope3 = this.inputState(key);
+    if (!scope3 || !waiting || signal.aborted || !this.feeds.ownerWatched(scope3.feed)) return;
+    if (scope3.active === waiting.after && scope3.cwd === waiting.cwd) return;
+    if (!queue.take(this.peerDeviceId, key, waiting)) return;
+    this.feeds.wakeOwner(scope3.feed);
+    let warning = "\u5BF9\u8BDD\u5DF2\u53D8\u5316\u6216\u672A\u786E\u8BA4\u4E0A\u4E00\u8F6E\u6B63\u5E38\u7ED3\u675F\uFF0C\u6392\u961F\u6D88\u606F\u672A\u53D1\u9001\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9\u9644\u4EF6\u518D\u53D1\u9001\u3002";
+    if (!scope3.busy && scope3.finished === waiting.after && scope3.cwd === waiting.cwd) {
+      try {
+        const result = await this.dispatch({ op: "submit", key, input: waiting.input }, void 0, waiting.after);
+        if (record5(result).accepted === true) return;
+      } catch (error62) {
+        if (error62 instanceof SubmissionUnknown) warning = "\u65E0\u6CD5\u786E\u8BA4\u6392\u961F\u6D88\u606F\u662F\u5426\u5DF2\u9001\u8FBE\uFF0C\u8BF7\u5148\u67E5\u770B\u5BF9\u8BDD\uFF0C\u907F\u514D\u91CD\u590D\u53D1\u9001\u3002";
+      }
+    }
+    if (this.inputState(key)?.feed === scope3.feed) {
+      this.feeds.append(scope3.feed, { type: "notice", level: "warning", text: warning });
+    }
+  }
   async *ownerWatch(key, signal, logger2, mode2, transferFrames = false) {
     const started = Date.now();
-    await new Promise((resolve13) => setImmediate(resolve13));
+    await new Promise((resolve14) => setImmediate(resolve14));
     if (signal.aborted || !this.directGo) return;
     const view2 = record5(await this.dispatch({ op: "attach", key, feed: true }));
     const session2 = this.sessions.get(key);
@@ -146955,50 +147457,79 @@ var HiveHost = class {
     let first2 = true;
     let title = string4(view2.title);
     let turnState;
+    let pendingId;
+    let offExpiry;
+    const unsubscribe = () => offExpiry?.();
+    signal.addEventListener("abort", unsubscribe, { once: true });
+    const feed = view2.feed;
     const drafts = !session2 && key.startsWith("codex/") ? new DraftDelivery() : void 0;
-    for await (const change of this.feeds.ownerEvents(view2.feed, signal)) {
-      if (signal.aborted || change.reset) return;
-      if (change.closed) {
-        if (!first2) yield { op: "closed", reason: "ended" };
-        return;
-      }
-      const status2 = record5(change.state);
-      const current = { ...view2, ...status2 };
-      const prefix = first2 ? session2?.replay ?? this.observers.earlier(key) : [];
-      const snapshot2 = first2;
-      const nextTitle = string4(current.title);
-      const nextState = JSON.stringify([current.instanceId, current.activeTurn, current.status]);
-      const delivered = drafts ? drafts.project(change.events, this.observers.draft(key)) : change.events;
-      if (!snapshot2 && !delivered.length && title === nextTitle && nextState === turnState) continue;
-      const stateChanged = nextState !== turnState;
-      turnState = nextState;
-      if (!first2 && nextTitle && nextTitle !== title) {
-        yield {
-          op: "events",
-          activeTurn: current.activeTurn,
-          instanceId: current.instanceId,
-          events: [{ type: "session.title", title: nextTitle }]
-        };
-      }
-      title = nextTitle;
-      let count = 0;
-      let pages = 0;
-      const relay = mode2?.() === "Relay";
-      const budget = snapshot2 ? transferFrames ? (relay ? 8 : 16) * 1024 * 1024 : MAX_SECURE_MESSAGE_BYTES - 256 * 1024 : (relay ? 12 : 48) * 1024;
-      const tail = !session2 && stateChanged && current.status === "running" ? [...delivered, { type: "session.status", status: "running" }] : delivered;
-      for (const events of ownerPages(prefix, tail, budget)) {
-        pages++;
-        if (signal.aborted || !this.directGo) return;
-        count += events.length;
-        if (first2) {
-          first2 = false;
-          yield { ...current, events };
-          logger2?.info("Go chat first page sent", { readMs, elapsedMs: Date.now() - started, count });
-        } else {
-          yield { op: "events", events, activeTurn: current.activeTurn, instanceId: current.instanceId };
+    try {
+      for await (const change of this.feeds.ownerEvents(view2.feed, signal)) {
+        if (signal.aborted || change.reset) return;
+        if (change.closed) {
+          if (!first2) yield { op: "closed", reason: "ended" };
+          return;
         }
+        const status2 = record5(change.state);
+        const current = { ...view2, ...status2 };
+        const prefix = first2 ? session2?.replay ?? this.observers.earlier(key) : [];
+        const snapshot2 = first2;
+        const nextTitle = string4(current.title);
+        const nextState = JSON.stringify([current.instanceId, current.activeTurn, current.status]);
+        let delivered = drafts ? drafts.project(change.events, this.observers.draft(key)) : change.events;
+        const scope3 = this.inputState(key);
+        const waiting = scope3 && this.submissions.followups.get(this.peerDeviceId, key);
+        const queuedInput = waiting && scope3?.cwd === waiting.cwd ? waiting.input : void 0;
+        if (queuedInput?.clientMessageId !== pendingId) {
+          pendingId = queuedInput?.clientMessageId;
+          offExpiry?.();
+          offExpiry = queuedInput ? this.submissions.followups.notifyExpiry(this.peerDeviceId, key, () => {
+            if (this.inputState(key)?.feed === feed) {
+              this.feeds.append(feed, { type: "notice", level: "warning", text: "\u6392\u961F\u5DF2\u8D85\u8FC7 15 \u5206\u949F\uFF0C\u6D88\u606F\u672A\u53D1\u9001\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9\u9644\u4EF6\u3002" });
+              this.feeds.wakeOwner(feed);
+            }
+          }) : void 0;
+          delivered = [pendingEvent(queuedInput), ...delivered];
+        }
+        if (waiting && (scope3?.active !== waiting.after || scope3.cwd !== waiting.cwd)) {
+          setImmediate(() => {
+            void this.drainGo(key, signal);
+          });
+        }
+        if (!snapshot2 && !delivered.length && title === nextTitle && nextState === turnState) continue;
+        const stateChanged = nextState !== turnState;
+        turnState = nextState;
+        if (!first2 && nextTitle && nextTitle !== title) {
+          yield {
+            op: "events",
+            activeTurn: current.activeTurn,
+            instanceId: current.instanceId,
+            events: [{ type: "session.title", title: nextTitle }]
+          };
+        }
+        title = nextTitle;
+        let count = 0;
+        let pages = 0;
+        const relay = mode2?.() === "Relay";
+        const budget = snapshot2 ? transferFrames ? (relay ? 8 : 16) * 1024 * 1024 : MAX_SECURE_MESSAGE_BYTES - 256 * 1024 : (relay ? 12 : 48) * 1024;
+        const tail = !session2 && stateChanged && current.status === "running" ? [...delivered, { type: "session.status", status: "running" }] : delivered;
+        for (const events of ownerPages(prefix, tail, budget)) {
+          pages++;
+          if (signal.aborted || !this.directGo) return;
+          count += events.length;
+          if (first2) {
+            first2 = false;
+            yield { ...this.inputView(current), events };
+            logger2?.info("Go chat first page sent", { readMs, elapsedMs: Date.now() - started, count });
+          } else {
+            yield { op: "events", events, activeTurn: current.activeTurn, instanceId: current.instanceId };
+          }
+        }
+        if (snapshot2 && !signal.aborted) logger2?.info("Go chat snapshot sent", { count, pages, readMs, elapsedMs: Date.now() - started });
       }
-      if (snapshot2 && !signal.aborted) logger2?.info("Go chat snapshot sent", { count, pages, readMs, elapsedMs: Date.now() - started });
+    } finally {
+      signal.removeEventListener("abort", unsubscribe);
+      unsubscribe();
     }
   }
   watch(payload, signal) {
@@ -147006,6 +147537,7 @@ var HiveHost = class {
     const stream = this.feeds.watch(node2, signal, { hiveOnly: hiveOnly === true });
     if (this.feeds.directRole(node2) === "restricted") {
       this.ownerLifetime.abort();
+      this.pictures.clear();
       this.observers.close();
     }
     this.publish();
@@ -147181,7 +147713,8 @@ var HiveHost = class {
       threadId = threadId.slice(archivedCodexPrefix.length);
     }
     if (this.directGo && !room && this.peer.readHiveHistory) {
-      const history2 = await this.peer.readHiveHistory(threadId, cwd2, limit, prepareResume);
+      const project2 = limit === void 0 && key === "codex/" + threadId ? (content) => this.pictures.project(key, content) : void 0;
+      const history2 = await this.peer.readHiveHistory(threadId, cwd2, limit, prepareResume, project2);
       if (this.closed || !this.directGo) throw new Error("closed");
       return restorePromptIds(history2, this.submissions.promptIds(this.peerDeviceId, key));
     }
@@ -147189,7 +147722,7 @@ var HiveHost = class {
     if (this.closed) throw new Error("closed");
     return goCodexHistory(page, threadId, cwd2);
   }
-  async open(agent, target3, mode2, forRoom = false, claim2) {
+  async open(agent, target3, mode2, forRoom = false, claim2, after) {
     if (mode2 && !acceptsMode(agent, mode2)) throw new ModeUnavailable();
     if (agent.id === "codex" && target3.kind === "resume" && target3.sessionId.startsWith(archivedCodexPrefix)) {
       throw new Error("history-only");
@@ -147220,6 +147753,7 @@ var HiveHost = class {
           result = { thread: { id: loaded.sessionId ?? sessionId, cwd: history2.cwd } };
         } else {
           history2 = await this.codexHistory(sessionId, target3.cwd, void 0, true, forRoom);
+          if (after && history2.lastFinishedTurnId !== after) throw new Error("stale-followup");
           if (history2.historyOnly || (forRoom || this.directGo || claim2) && history2.activeTurnId) throw new Error("busy");
           if (claim2 && (!this.directGo || !claim2.current() || history2.cwd !== claim2.cwd)) throw new Error("scope-changed");
           result = await this.peer.call({ method: "thread/resume", params: { threadId: sessionId } });
@@ -147341,10 +147875,14 @@ var HiveHost = class {
     try {
       const req = parsed.data.args.request;
       if (this.directGo && req.op === "submit" && req.key.startsWith("codex/")) {
-        const result = await this.submissions.once(this.peerDeviceId, req.key, req.input.clientMessageId, () => this.dispatch(req));
-        return { ok: true, result };
+        const result2 = await this.submissions.once(this.peerDeviceId, req.key, req.input.clientMessageId, () => this.submitGo(req));
+        return { ok: true, result: result2 };
       }
-      return { ok: true, result: await this.dispatch(req) };
+      if (req.op === "submit" && (req.input.images || req.placement === "followup")) {
+        return { ok: false, error: { code: "unsupported", message: "Only private Codex chats accept these inputs." } };
+      }
+      const result = await this.dispatch(req);
+      return { ok: true, result: req.op === "open" || req.op === "attach" ? this.inputView(record5(result)) : result };
     } catch (error62) {
       if (error62 instanceof SubmissionUnknown) {
         return { ok: false, error: { code: "submission-unknown", message: "Delivery is unconfirmed. Check the conversation before sending again." } };
@@ -147363,7 +147901,7 @@ var HiveHost = class {
       return { ok: false, error: { code: "failed", message: "Agent operation could not be confirmed." } };
     }
   }
-  async dispatch(req, visitor) {
+  async dispatch(req, visitor, after) {
     if (this.closed) throw new Error("closed");
     if (req.op === "list") return {
       // Go already supplies the native DSH drawer. Keep explicit probes and Hive seats available.
@@ -147534,7 +148072,8 @@ var HiveHost = class {
               { kind: "resume", sessionId: claim2.sessionId, cwd: claim2.cwd },
               void 0,
               false,
-              claim2
+              claim2,
+              after
             );
           } finally {
             claim2.release();
@@ -147556,14 +148095,25 @@ var HiveHost = class {
     if (session2.modeChange === "pending" || req.op === "submit" && session2.modeChange === "unconfirmed") throw new Error("mode-unconfirmed");
     if (req.op === "attach") return session2.view();
     if (req.op === "submit") {
-      const { clientMessageId, text } = req.input;
+      const { clientMessageId, text, images } = req.input;
+      if ((images || after) && (!this.directGo || session2.agent.id !== "codex" || visitor || session2.room || session2.visitor || after && !this.feeds.ownerWatched(session2.feed))) {
+        return { accepted: false };
+      }
       if (session2.busy || session2.submitted.has(clientMessageId) || session2.submitted.size >= 2048) {
         return { accepted: false, reason: "busy" };
       }
       session2.submitted.add(clientMessageId);
       session2.busy = true;
       const turn = ++session2.turn;
-      session2.emit("user.message", { id: clientMessageId, anchor: clientMessageId, text, source: "user", blocks: [] });
+      const refs = images && this.pictures.project(req.key, codexInput(text, images));
+      session2.emit("user.message", {
+        id: clientMessageId,
+        anchor: clientMessageId,
+        text: promptLabel(text, images?.length ?? 0),
+        source: "user",
+        blocks: [],
+        ...refs?.length ? { images: refs } : {}
+      });
       session2.emit("turn.start", { origin: "user" });
       session2.state();
       this.publish();
@@ -147578,7 +148128,7 @@ var HiveHost = class {
           if (session2.busy && session2.turn === turn) session2.turnId = string4(reply.turnId) ?? String(turn);
           return { accepted: true };
         }
-        const result = record5(await this.peer.call({ method: "turn/start", params: { threadId, input: [{ type: "text", text }] } }));
+        const result = record5(await this.peer.call({ method: "turn/start", params: { threadId, input: codexInput(text, images) } }));
         const turnId = string4(record5(result.turn).id);
         if (turnId && this.directGo) this.submissions.confirm(this.peerDeviceId, req.key, clientMessageId, turnId);
         if (session2.busy && session2.turn === turn) session2.turnId ??= turnId;
@@ -147688,6 +148238,7 @@ var HiveHost = class {
   }
   close() {
     this.closed = true;
+    this.pictures.clear();
     this.guests.close();
     this.observers.close();
     this.lifetime.abort();
@@ -148574,16 +149125,16 @@ async function waitForStartupGrace(startTask, graceMs) {
   let timer2;
   let immediate;
   try {
-    return await new Promise((resolve13, reject) => {
+    return await new Promise((resolve14, reject) => {
       timer2 = setTimeout(() => {
         settledByTimer = true;
-        resolve13(true);
+        resolve14(true);
       }, graceMs);
       timer2.unref?.();
       immediate = setImmediate(() => {
         Promise.resolve().then(startTask).then(
           () => {
-            if (!settledByTimer) resolve13(false);
+            if (!settledByTimer) resolve14(false);
           },
           (error62) => {
             if (settledByTimer) return;
@@ -148619,7 +149170,7 @@ var workspaceSchema = object5(
   { backend: string7, workspaceId: string7, path: string7, title: string7 },
   ["backend", "workspaceId", "path", "title"]
 );
-function remoteDiscoveryTools(resolve13, onHostsFound) {
+function remoteDiscoveryTools(resolve14, onHostsFound) {
   const output2 = (schema) => ({
     schema,
     render: (_args, value) => [{ type: "text", text: JSON.stringify(value) }]
@@ -148627,12 +149178,12 @@ function remoteDiscoveryTools(resolve13, onHostsFound) {
   const run2 = async (signal, query) => {
     const lifetime2 = AbortSignal.any([signal, AbortSignal.timeout(12e4)]);
     lifetime2.throwIfAborted();
-    const client = resolve13();
+    const client = resolve14();
     if (client === void 0) throw new Error("REMOTE_UNAVAILABLE: Configure Remote and sign in through the local Remote panel first.");
     try {
       const result = await query(client, lifetime2);
       lifetime2.throwIfAborted();
-      if (resolve13() !== client) throw new Error("Remote runtime changed.");
+      if (resolve14() !== client) throw new Error("Remote runtime changed.");
       return result;
     } catch {
       lifetime2.throwIfAborted();
@@ -148685,7 +149236,7 @@ function remoteDiscoveryTools(resolve13, onHostsFound) {
     }
   ];
 }
-function remoteSessionTools(resolve13) {
+function remoteSessionTools(resolve14) {
   const target3 = {
     hostId: string7,
     backend: { type: "string", enum: ["harness"] },
@@ -148778,11 +149329,11 @@ function remoteSessionTools(resolve13) {
       sessionToolInputs[name2].parse(args);
       const signal = AbortSignal.any([exec3.signal, AbortSignal.timeout(name2 === "remote_upload_file" ? 60 * 6e4 : 12e4)]);
       signal.throwIfAborted();
-      const client = resolve13();
+      const client = resolve14();
       if (!client) throw new Error("REMOTE_UNAVAILABLE: Sign in through the local Remote panel.");
       try {
         const result = await client.runSessionTool(name2, args, signal);
-        if (resolve13() !== client) throw new RemoteSessionToolError("REMOTE_AUTHORITY_CHANGED: Inspect remote state; do not replay mutations.");
+        if (resolve14() !== client) throw new RemoteSessionToolError("REMOTE_AUTHORITY_CHANGED: Inspect remote state; do not replay mutations.");
         return result;
       } catch (error62) {
         if (error62 instanceof RemoteSessionToolError) throw error62;
@@ -148791,12 +149342,12 @@ function remoteSessionTools(resolve13) {
     }
   }));
 }
-function installRemoteDiscoveryTools(ctx, resolve13) {
+function installRemoteDiscoveryTools(ctx, resolve14) {
   ctx.inject(["tools"], (toolContext) => {
     const tools = toolContext.get("tools");
     const active2 = /* @__PURE__ */ new WeakSet();
-    const [discovery, ...catalog] = remoteDiscoveryTools(resolve13, (agent) => active2.add(agent));
-    const remaining = [...catalog, ...remoteSessionTools(resolve13)];
+    const [discovery, ...catalog] = remoteDiscoveryTools(resolve14, (agent) => active2.add(agent));
+    const remaining = [...catalog, ...remoteSessionTools(resolve14)];
     toolContext.effect(() => tools.register(discovery));
     if (typeof tools.include === "function") {
       const visible2 = (scope3) => scope3 === void 0 || active2.has(scope3);
@@ -148825,15 +149376,15 @@ var PUMP_KEY = Symbol.for("ds-harness-remote.hmr-safe-settings-pump");
 function createPump() {
   const queue = [];
   let wake;
-  let sleeping = new Promise((resolve13) => {
-    wake = resolve13;
+  let sleeping = new Promise((resolve14) => {
+    wake = resolve14;
   });
   void (async () => {
     for (; ; ) {
       if (queue.length === 0) {
         await sleeping;
-        sleeping = new Promise((resolve13) => {
-          wake = resolve13;
+        sleeping = new Promise((resolve14) => {
+          wake = resolve14;
         });
       }
       const job = queue.shift();
@@ -148847,8 +149398,8 @@ function createPump() {
   })();
   return {
     enqueue(run2) {
-      return new Promise((resolve13, reject) => {
-        queue.push({ run: run2, resolve: resolve13, reject });
+      return new Promise((resolve14, reject) => {
+        queue.push({ run: run2, resolve: resolve14, reject });
         wake();
       });
     }
@@ -148924,18 +149475,18 @@ var PluginUpdateChecker = class {
    * before the mirror is consulted.
    */
   fetchLatestVersion() {
-    return new Promise((resolve13) => {
+    return new Promise((resolve14) => {
       let pending = DIST_TAG_URLS.length;
       let settled = false;
       const settle2 = (latest) => {
         if (settled) return;
         if (latest !== void 0) {
           settled = true;
-          resolve13(latest);
+          resolve14(latest);
           return;
         }
         pending -= 1;
-        if (pending === 0) resolve13(void 0);
+        if (pending === 0) resolve14(void 0);
       };
       if (pending === 0) {
         settle2(void 0);
@@ -149081,10 +149632,10 @@ var LocalPluginUpgrade = class {
     const requestId2 = this.requestId();
     let dispose = () => {
     };
-    const started = new Promise((resolve13) => {
+    const started = new Promise((resolve14) => {
       dispose = this.subscribe((event2) => {
         if (event2.requestId !== requestId2) return;
-        if (event2.step === "removing" || event2.step === "installing") resolve13({ status: "started" });
+        if (event2.step === "removing" || event2.step === "installing") resolve14({ status: "started" });
       });
     });
     try {
@@ -149254,7 +149805,7 @@ function createStandInOwnerPeer(ctx, interactions) {
 // packages/plugin/src/cli.ts
 import { stat as stat16 } from "node:fs/promises";
 import { hostname as hostname5 } from "node:os";
-import { join as join24 } from "node:path";
+import { join as join25 } from "node:path";
 var QR_POLL_INTERVAL_MS = 2e3;
 var TERMINAL_QR_MARGIN = 4;
 async function runCli(args = process.argv.slice(2), dependencies = {}) {
@@ -149452,7 +150003,7 @@ async function status(args, runtime) {
   const serverUrl = selectedServer(runtime.env);
   const root2 = await resolveExistingDefaultIdentityDirectory({ env: runtime.env });
   const directory = serverStorageDirectory(root2, serverUrl, "host");
-  const lines = [
+  const lines2 = [
     "Remote Host status",
     `Server: ${serverUrl}`,
     "Host control: not exposed by this CLI (configured in the Harness plugin settings)"
@@ -149460,8 +150011,8 @@ async function status(args, runtime) {
   const identities = runtime.createIdentityStore({ directory, env: runtime.env, role: "host" });
   const identity3 = await identities.loadExisting();
   if (identity3 === void 0) {
-    lines.push("Device: not initialized", "Authorization: logged out", "Credential: unavailable");
-    write2(runtime.stdout, `${lines.join("\n")}
+    lines2.push("Device: not initialized", "Authorization: logged out", "Credential: unavailable");
+    write2(runtime.stdout, `${lines2.join("\n")}
 
 Run "ds-harness-remote login" to authorize this Host.
 `);
@@ -149469,31 +150020,31 @@ Run "ds-harness-remote login" to authorize this Host.
   }
   const store = new ServerCredentialStore(directory);
   const stored = await store.load(serverUrl, identity3.deviceId);
-  lines.push(`Device: ${identity3.name} (${identity3.deviceId})`);
+  lines2.push(`Device: ${identity3.name} (${identity3.deviceId})`);
   if (stored === void 0) {
-    lines.push("Authorization: logged out", "Credential: unavailable");
-    write2(runtime.stdout, `${lines.join("\n")}
+    lines2.push("Authorization: logged out", "Credential: unavailable");
+    write2(runtime.stdout, `${lines2.join("\n")}
 
 Run "ds-harness-remote login" to authorize this Host.
 `);
     return 0;
   }
-  lines.push(`Authorization: logged in (${authorizationLabel(stored.authorizationMethod)})`);
-  if (stored.account !== void 0) lines.push(`Account: ${stored.account}`);
+  lines2.push(`Authorization: logged in (${authorizationLabel(stored.authorizationMethod)})`);
+  if (stored.account !== void 0) lines2.push(`Account: ${stored.account}`);
   const now = runtime.now();
   if (stored.refreshTokenExpiresAt <= now) {
-    lines.push(`Credential: unavailable (refresh token expired at ${formatInstant(stored.refreshTokenExpiresAt)})`);
-    write2(runtime.stdout, `${lines.join("\n")}
+    lines2.push(`Credential: unavailable (refresh token expired at ${formatInstant(stored.refreshTokenExpiresAt)})`);
+    write2(runtime.stdout, `${lines2.join("\n")}
 `);
     return 1;
   }
   if (stored.accessTokenExpiresAt <= now) {
-    lines.push(`Credential: refresh due (access token expired at ${formatInstant(stored.accessTokenExpiresAt)}; refresh token valid until ${formatInstant(stored.refreshTokenExpiresAt)})`);
+    lines2.push(`Credential: refresh due (access token expired at ${formatInstant(stored.accessTokenExpiresAt)}; refresh token valid until ${formatInstant(stored.refreshTokenExpiresAt)})`);
   } else {
-    lines.push(`Credential: ready (access token valid until ${formatInstant(stored.accessTokenExpiresAt)})`);
+    lines2.push(`Credential: ready (access token valid until ${formatInstant(stored.accessTokenExpiresAt)})`);
   }
-  lines.push("Presence: published while the Harness process is running");
-  write2(runtime.stdout, `${lines.join("\n")}
+  lines2.push("Presence: published while the Harness process is running");
+  write2(runtime.stdout, `${lines2.join("\n")}
 `);
   return 0;
 }
@@ -149517,9 +150068,9 @@ async function logout(args, runtime) {
   }
   const directory = serverStorageDirectory(root2, serverUrl, "host");
   const [hasDevice, hasKey, hasCredentials] = await Promise.all([
-    exists3(join24(directory, "device.json")),
-    exists3(join24(directory, "device.key")),
-    exists3(join24(directory, "server-credentials.json"))
+    exists3(join25(directory, "device.json")),
+    exists3(join25(directory, "device.key")),
+    exists3(join25(directory, "server-credentials.json"))
   ]);
   if (!hasDevice && !hasKey && !hasCredentials) {
     const store = new ServerCredentialStore(directory);
@@ -149638,7 +150189,7 @@ function resolveDependencies(input4) {
     stdout: input4.stdout ?? process.stdout,
     stderr: input4.stderr ?? process.stderr,
     now: input4.now ?? Date.now,
-    wait: input4.wait ?? ((milliseconds) => new Promise((resolve13) => setTimeout(resolve13, milliseconds))),
+    wait: input4.wait ?? ((milliseconds) => new Promise((resolve14) => setTimeout(resolve14, milliseconds))),
     renderQr: input4.renderQr ?? renderTerminalQr,
     prompt: input4.prompt ?? defaultPrompt,
     createIdentityStore: input4.createIdentityStore ?? ((options) => new IdentityStore(options)),
@@ -149682,7 +150233,7 @@ async function readSecretFromTty(question, input4, output2) {
     }
     throw error62;
   }
-  return await new Promise((resolve13, reject) => {
+  return await new Promise((resolve14, reject) => {
     const characters = [];
     let escape;
     let settled = false;
@@ -149712,7 +150263,7 @@ async function readSecretFromTty(question, input4, output2) {
       cleanup();
       restore();
       output2.write("\n");
-      if (error62 === void 0) resolve13(characters.join(""));
+      if (error62 === void 0) resolve14(characters.join(""));
       else reject(error62);
     };
     const onData = (chunk) => {
@@ -149769,17 +150320,17 @@ async function renderTerminalQr(url2) {
   const modules = QRCode.create(url2, { errorCorrectionLevel: "M" }).modules;
   const width = modules.size + TERMINAL_QR_MARGIN * 2;
   const quietLine = `\x1B[47m${" ".repeat(width * 2)}\x1B[0m`;
-  const lines = Array.from({ length: TERMINAL_QR_MARGIN }, () => quietLine);
+  const lines2 = Array.from({ length: TERMINAL_QR_MARGIN }, () => quietLine);
   for (let row = 0; row < modules.size; row += 1) {
     let line = `\x1B[47m${" ".repeat(TERMINAL_QR_MARGIN * 2)}`;
     for (let column = 0; column < modules.size; column += 1) {
       line += modules.get(row, column) === 1 ? "\x1B[40m  " : "\x1B[47m  ";
     }
     line += `\x1B[47m${" ".repeat(TERMINAL_QR_MARGIN * 2)}\x1B[0m`;
-    lines.push(line);
+    lines2.push(line);
   }
-  lines.push(...Array.from({ length: TERMINAL_QR_MARGIN }, () => quietLine));
-  return lines.join("\n");
+  lines2.push(...Array.from({ length: TERMINAL_QR_MARGIN }, () => quietLine));
+  return lines2.join("\n");
 }
 function authorizedMessage(authorization) {
   return authorization.account === void 0 ? "Remote Host login complete." : `Remote Host login complete for ${authorization.account}.`;

@@ -34,7 +34,7 @@ import { CodexFrameBuffer, MAX_BUFFERED_CODEX_FRAMES } from './frame-buffer.js'
 import { CodexHistoryReader } from './history-reader.js'
 import { CodexDrafts } from './visible-drafts.js'
 import { desktopActivity, desktopCandidate, type DesktopActivity } from './desktop-activity.js'
-import { goCodexThreadHistory, goTextItem, type GoCodexHistory } from '../hive/history.js'
+import { goCodexThreadHistory, goTextItem, type GoCodexHistory, type GoPictureProjector } from '../hive/history.js'
 import { codexThreadGoal, parseCodexCall, threadIdFromParams } from './method-policy.js'
 import { CodexPeerBridge, type PublishCodexFrame } from './peer-bridge.js'
 import { codexPermissionPresetFromResponse } from './permissions.js'
@@ -312,9 +312,25 @@ export class CodexRemoteDomain {
     return result
   }
 
-  /** Internal Go reader. Do not apply native tool/image pagination to a text-only feed. */
+  // Keep rollout paths inside the Host. Even cache hits recheck current thread
+  // access, workspace and connection lifetime before delivering any bytes.
+  async readHivePicture(connectionId: string, peer: CodexPeerBridge, threadId: string, cwd: string,
+    read: (path: unknown, check: () => void) => Promise<{ base64: string } | undefined>) {
+    if (process.env.DSH_GO_OWNER_WATCH !== '1' || this.peers.get(connectionId) !== peer) return
+    parseCodexCall('dsh/sessionHistory', { threadId })
+    const check = this.captureCallScope(connectionId)
+    const { thread } = await this.rpcContext.workspaceAuthority.readHistoryThread(threadId)
+    check()
+    if (thread.id !== threadId || !cwd || thread.cwd !== cwd || thread.archived === true || thread.historyOnly) return
+    const result = await read(thread.path, check)
+    check()
+    return result
+  }
+
+  /** Internal Go reader. Discard native tool bodies during pagination. */
   async readHiveHistory(
     connectionId: string, peer: CodexPeerBridge, threadId: string, cwd?: string, limit?: number, prepareResume = false,
+    pictures?: GoPictureProjector,
   ): Promise<GoCodexHistory> {
     if (this.peers.get(connectionId) !== peer) {
       throw new RpcError('CODEX_CONNECTION_CLOSED', 'The Codex connection is closed.')
@@ -324,7 +340,7 @@ export class CodexRemoteDomain {
     const history = await this.useThread(threadId, async () => {
       assertCurrent()
       const watermark = prepareResume ? this.frameBuffer.currentSeq() : undefined
-      const thread = await this.historyReader.readThreadForHistory(connectionId, threadId, assertCurrent, goTextItem)
+      const thread = await this.historyReader.readThreadForHistory(connectionId, threadId, assertCurrent, item => goTextItem(item, pictures))
       assertCurrent()
       if (thread.archived === true && (prepareResume || process.env.DSH_REMOTE_CODEX_ARCHIVED_PREVIEWS !== '1')) {
         throw new RpcError('CODEX_THREAD_NOT_ALLOWED', 'Archived threads are available for preview only.')
@@ -338,7 +354,7 @@ export class CodexRemoteDomain {
       const turns = thread.turns
       const projected = activity && Array.isArray(turns)
         ? { ...thread, turns: [...turns.slice(0, -1), { ...turns.at(-1), status: 'inProgress' }] } : thread
-      const result = goCodexThreadHistory(projected, threadId, cwd, limit, true)
+      const result = goCodexThreadHistory(projected, threadId, cwd, limit, true, pictures)
       if (activity && result.historyOnly) return goCodexThreadHistory(thread, threadId, cwd, limit, true)
       if (activity) result.desktopActivity = activity
       if (process.env.DSH_GO_OWNER_WATCH === '1' && !prepareResume && limit === undefined &&

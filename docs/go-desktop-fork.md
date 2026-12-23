@@ -16,6 +16,14 @@ The script creates a content-addressed tarball under `local-releases` and restor
 
 The explicitly built local variant enables projectless Codex history, read-only archived previews and the DSH_GO_OWNER_WATCH adapter. Ordinary builds retain the original runtime flags. A thread appearing in history does not enable arbitrary workspace access. Home-directory legacy entries and archives stay read-only.
 
+## Private Codex pictures
+
+An attached, writable Codex conversation on the paired Go connection advertises image input. The Host accepts PNG, JPEG and WebP, up to four files and 1 MiB total per prompt. A running turn can have one explicit follow-up per device and conversation. The queue is in memory for up to 15 minutes, with a maximum of 16 entries per Host. It waits for the same turn to complete and the same device to watch the same conversation. An uncertain finish, a changed folder or a restart does not trigger a send.
+
+The private transcript carries picture IDs. Go requests the bytes separately through `agentBackends/image`. The Host checks the current connection and chat access on every read, including cache hits. It accepts embedded pictures up to 2 MiB each, 4096 pixels per side and 16 megapixels. The per-connection cache holds up to 24 MiB of encoded data. Pictures are omitted from shared rooms and archive previews.
+
+Desktop history can contain only a local image marker. The Host matches the prompt, marker and position to an embedded user image in the authorized Codex session record. It never opens the marker as a file or URL. Missing embedded copies, unsupported record formats, records over 8 MiB and oversized images can leave a text label or unavailable thumbnail. The Go app controls its cache and disables the attachment button while disconnected.
+
 ## Recovery behavior
 
 - The Go build negotiates fresh links after a control disconnect. It omits optional WebRTC and Relay control-session recovery in the Host hello. Stock Go can stop retrying a failed recovery after a 4008 control close. This compatibility setting is Host-wide. Brief control interruptions may require a new handshake even while the previous data path was healthy. LAN, P2P, TURN, Relay attach, device authorization and encrypted handshakes stay enabled. The standard build retains upstream recovery.

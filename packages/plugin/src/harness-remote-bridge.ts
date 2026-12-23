@@ -494,6 +494,13 @@ export class HarnessRemoteBridge {
       const payload = z.object({ args: z.unknown() }).strict().parse(params.payload)
       return { ok: true, value: await this.uploadAttachment(payload.args) }
     }
+    if (this.hive && params.endpoint === 'agentBackends/image') {
+      this.lifetime.signal.throwIfAborted()
+      const image = await this.hive.image(params.payload)
+      this.lifetime.signal.throwIfAborted()
+      if (!image) throw new RpcError('NOT_FOUND', 'Image unavailable for this conversation.')
+      return { ok: true, value: image }
+    }
     if (this.hive && params.endpoint === 'agentBackends/call') {
       this.lifetime.signal.throwIfAborted()
       return { ok: true, value: await this.hive.call(params.payload, this.logger) }

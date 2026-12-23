@@ -28,6 +28,7 @@ interface Observer {
   lastSeq?: number
   signature: string[]
   active?: string
+  lastFinishedTurnId?: string
   desktopActivity?: DesktopActivity
   draft?: History['draft']
   turn?: number
@@ -119,6 +120,13 @@ export class CodexObservers {
 
   has(key: string) { return this.rows.has(key) }
 
+  inputState(key: string) {
+    const row = this.rows.get(key)
+    if (row && !row.readOnly && !row.archived && !row.promoting) {
+      return { cwd: row.cwd, feed: row.feed, active: row.active, finished: row.lastFinishedTurnId, busy: !!row.active }
+    }
+  }
+
   draft(key: string) {
     const row = this.rows.get(key)
     if (!row?.active || row.promoting || row.readOnly || !row.turn || !row.draft) return
@@ -197,6 +205,8 @@ export class CodexObservers {
       : previous && source === 'poll' ? lateDesktopReplies(row, history, signature, previous) : undefined
     const changed = !appended || appended.length > 0 || history.activeTurnId !== row.active || history.title !== row.title
     row.active = history.activeTurnId
+    if (row.lastFinishedTurnId !== history.lastFinishedTurnId) this.feeds.wakeOwner(row.feed)
+    row.lastFinishedTurnId = history.lastFinishedTurnId
     row.desktopActivity = history.desktopActivity
     row.unlisten?.()
     row.turn = history.turn

@@ -583,7 +583,7 @@ function diagnosticReason(error: unknown): string {
 }
 
 const GO_TIMING_ENDPOINTS = new Set([
-  'session/list', 'session/projections', 'agentBackends/watch', 'agentBackends/call',
+  'session/list', 'session/projections', 'agentBackends/watch', 'agentBackends/call', 'agentBackends/image',
   'workspace/follow', 'session/control', 'pluginManager/listPlugins', 'pluginManager/listBundles', 'settings/describe', '$events',
 ])
 

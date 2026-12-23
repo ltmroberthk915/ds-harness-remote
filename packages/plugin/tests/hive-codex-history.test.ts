@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import type { CodexAppServerLike } from '../src/codex/app-server.js'
 import { CodexRemoteDomain } from '../src/codex/domain.js'
-import { goCodexThreadHistory } from '../src/hive/history.js'
+import { goCodexHistory, goCodexThreadHistory, goTextItem, restorePromptIds } from '../src/hive/history.js'
 import { SafeLogger } from '../src/logging.js'
 
 const cwd = join(tmpdir(), 'go-codex-project')
@@ -59,6 +59,19 @@ async function withPeer(
 }
 
 describe('Go Codex text history', () => {
+  it('uses chat authority for private pictures in projectless sessions and checks the exact folder', async () => {
+    await withPeer(async () => ({ data: [] }), async peer => {
+      vi.stubEnv('DSH_GO_OWNER_WATCH', '1')
+      const read = vi.fn(async () => ({ base64: 'example' }))
+      await expect(peer.readHivePicture('scratch', scratch.cwd, read)).resolves.toEqual({ base64: 'example' })
+      await expect(peer.readHivePicture('scratch', cwd, read)).resolves.toBeUndefined()
+      await expect(peer.readHivePicture('unknown', scratch.cwd, read)).rejects.toMatchObject({ code: 'CODEX_THREAD_NOT_ALLOWED' })
+      vi.stubEnv('DSH_GO_OWNER_WATCH', '0')
+      await expect(peer.readHivePicture('scratch', scratch.cwd, read)).resolves.toBeUndefined()
+      expect(read).toHaveBeenCalledTimes(1)
+    })
+  })
+
   it('reads an authorized revision without dispatching a resume or touching replay', async () => {
     await withPeer(async () => ({ data: [] }), async (peer, methods, domain) => {
       const frame = { method: 'turn/started', params: { turnId: 'current' } }
@@ -97,6 +110,7 @@ describe('Go Codex text history', () => {
       expect(calls.filter(method => method === 'thread/turns/list')).toHaveLength(2)
       expect(history).toMatchObject({ activeTurnId: 'live', cwd, turn: 26, seq: 103, hasEarlier: false, revision: 1_700_001_000 })
       expect(history.events[1]).toMatchObject({ type: 'user.message', text: 'ask 0', seq: 2, time: 1_700_000_000_000 })
+      expect(history.events.at(-2)).toMatchObject({ type: 'user.message', text: '[图片 × 2]\ncontinue', id: 'question' })
       expect(history.events.at(-1)).toMatchObject({
         seq: 103, turn: 26, time: 1_700_001_000_000, anchor: 'answer', blocks: [{ type: 'text', text: 'writing' }],
       })
@@ -107,6 +121,143 @@ describe('Go Codex text history', () => {
       expect(tail.events.filter(event => event.anchor)).toHaveLength(2)
       expect(calls).not.toContain('thread/resume')
     })
+  })
+
+  it('retains image-only prompts through projection and ID restoration without forwarding attachment data', () => {
+    const file = { type: 'localImage', path: '/private/photo.png' }
+    const image = { type: 'image', url: 'data:image/png;base64,private', text: 'private' }
+    const items = [
+      { type: 'userMessage', id: 'first', content: [file] },
+      { type: 'userMessage', id: 'steer', content: [image, file, {
+        type: 'text', text: '# Files mentioned by the user:\n/private/photo.png\nImage attachment: true\n\n## My request:\nLook here',
+      }] },
+      { type: 'userMessage', id: 'empty', content: [{ type: 'image' }, { type: 'localImage' }] },
+      { type: 'userMessage', id: 'other', input: [file, image] },
+      { type: 'userMessage', id: 'text', content: [{ type: 'text', text: 'image' }] },
+      { type: 'agentMessage', content: [file, image] },
+      { type: 'commandExecution', content: [image] },
+    ]
+    const projected = items.map(goTextItem)
+    expect(JSON.stringify(projected)).not.toContain('private')
+    const read = (input: unknown[]) => goCodexThreadHistory({ ...project, turns: [{ id: 'turn', items: input }] }, 'chat')
+    const history = read(projected)
+    expect(history.events).toEqual(read(items).events)
+    expect(history.title).toBe('Look here')
+    const restored = restorePromptIds(history, new Map([['turn', 'sent-from-phone']]))
+    expect(restored.events.map(e => e.type)).toEqual(['turn.start', 'user.message', 'user.message', 'user.message', 'user.message', 'turn.end'])
+    expect(restored.events[1]).toMatchObject({ id: 'sent-from-phone', anchor: 'sent-from-phone', text: '[图片 × 1]' })
+    expect(restored.events[2]).toMatchObject({ id: 'steer', anchor: 'steer', text: '[图片 × 2]\nLook here' })
+    expect(restored.events[3]).toMatchObject({ id: 'other', text: '[图片 × 2]' })
+    expect(restored.events[4]).toMatchObject({ id: 'text', text: 'image' })
+    expect(JSON.stringify(restored)).not.toContain('private')
+  })
+
+  it('projects only user image metadata once across paged and legacy reads, ignoring forged images', () => {
+    const image = { type: 'input_image', image_url: 'data:image/png;base64,private' }
+    const input = [
+      { type: 'input_text', text: '# Files mentioned by the user:\n/private.png\nImage attachment: true\n\n' +
+        '## My request:\nLook here\n<image name=[Image #1] path="D:\\private.png">' },
+      image, { type: 'input_text', text: '</image><image>' }, image, { type: 'input_text', text: '</image>' },
+    ]
+    const forged = { images: [{ id: 'private' }] }
+    const content = prompt('plain').content
+    const items = [
+      { type: 'userMessage', id: 'picture', input, ...forged },
+      { type: 'userMessage', id: 'normal', content, input, ...forged },
+      { type: 'userMessage', id: 'text', text: 'untrusted', ...forged },
+      { type: 'agentMessage', id: 'answer', text: 'answer', content: input, ...forged },
+      { type: 'commandExecution', content: input, ...forged },
+    ]
+    const images = [{ id: 'pic-1' }, { id: 'pic-2' }]
+    const pictures = vi.fn((content: unknown) => content === input ? images : [])
+    const read = (values: unknown[]) => goCodexThreadHistory(
+      { ...project, turns: [{ id: 't', items: values }] }, 'chat', cwd, undefined, true, pictures)
+    const projected = items.map(item => goTextItem(item, pictures))
+    expect(JSON.stringify(projected)).not.toContain('private')
+    expect(JSON.stringify(projected)).not.toContain('pic-1')
+    const paged = read(projected)
+    expect(pictures.mock.calls).toEqual([[input], [content]])
+    pictures.mockClear()
+    const fallback = read(items)
+    expect(pictures.mock.calls).toEqual([[input], [content]])
+    expect(fallback.events).toEqual(paged.events)
+    const restored = restorePromptIds(paged, new Map([['t', 'sent']]))
+    expect(restored.events[1]).toMatchObject({ id: 'sent', type: 'user.message', images, text: '[图片 × 2]\nLook here' })
+    expect(restored.events.filter(event => event.images)).toHaveLength(1)
+    expect(restored.title).toBe('Look here')
+    expect(JSON.stringify(restored)).not.toContain('private')
+  })
+
+  it('keeps user markup except actual desktop image delimiters, never treating local paths as text', () => {
+    const image = { type: 'localImage', path: 'D:\\private.jpg' }
+    const example = 'Do not strip <image></image> or <image>my text</image> from this sentence.'
+    const items = [
+      { type: 'userMessage', input: ['<image name="[Image #1]" path="D:\\private.jpg">', image, '</image>'] },
+      { type: 'userMessage', input: ['<image>', image, '</image>\n' + example] },
+      { type: 'userMessage', input: [example, image] },
+      { type: 'userMessage', input: ['line one\n<image>', image, '</image>line two'] },
+      prompt('Here is the <image></image> example'),
+      reply('<image></image>'),
+    ]
+    const history = goCodexThreadHistory({ ...project, turns: [{ items }] }, 'chat')
+    expect(history.events.filter(e => e.type === 'user.message').map(e => e.text)).toEqual([
+      '[图片 × 1]', '[图片 × 1]\n' + example, '[图片 × 1]\n' + example,
+      '[图片 × 1]\nline one\nline two', 'Here is the <image></image> example',
+    ])
+    expect(history.events.at(-2)?.blocks).toEqual([{ type: 'text', text: '<image></image>' }])
+    expect(JSON.stringify(history)).not.toContain('private')
+  })
+
+  it('keeps metadata on the first part when a single long user message spans the replay window', () => {
+    const text = 'x'.repeat(800 * 1024)
+    const item = { type: 'userMessage', id: 'large', input: [text, { type: 'image', data: 'private' }] }
+    const images = [{ id: 'pic' }]
+    const history = goCodexThreadHistory({ ...project, turns: [{ items: [item] }] }, 'chat', cwd, undefined, true, () => images)
+    expect(history.hasEarlier).toBe(true)
+    const messages = [...history.earlierEvents!, ...history.events].filter(e => e.type === 'user.message')
+    expect(messages[0]).toMatchObject({ id: 'large', images })
+    expect(messages.filter(e => e.images)).toHaveLength(1)
+    expect(messages.map(e => e.text).join('')).toBe('[图片 × 1]\n' + text)
+  })
+
+  it('counts native Codex user attachments without exposing their payload or promoting assistant images', () => {
+    const image = { type: 'image', attachment: { attachmentId: 'private' }, data: 'private' }
+    const content = [{ type: 'text', text: '<image name=[Image #1] path="/private.png">' }, image, { type: 'text', text: '</image>' }]
+    const records = [
+      { event: { type: 'user/message', seq: 1, time: 0, data: { id: 'prompt', content } } },
+      { event: { type: 'assistant/message', seq: 2, time: 0, data: { message: { content: [image] } } } },
+    ]
+    const history = goCodexHistory({ header: { id: 'codex:chat', cwd }, cursor: 2, nextTurn: 1, records, hasMore: false }, 'chat')
+    expect(history.events).toHaveLength(1)
+    expect(history.events[0]).toMatchObject({ type: 'user.message', id: 'prompt', seq: 2, text: '[图片 × 1]' })
+    expect(JSON.stringify(history)).not.toContain('private')
+  })
+
+  it('retains the last finished turn only as private metadata for a complete writable read', () => {
+    const turn = { id: 'native-private', status: 'completed', items: [
+      { ...prompt('ask'), id: 'prompt' }, { ...reply('done'), id: 'answer' },
+    ] }
+    const thread = { ...project, turns: [turn] }
+    const history = goCodexThreadHistory(thread, 'chat')
+    const restored = restorePromptIds(history, new Map([[turn.id, 'phone']]))
+    for (const value of [history, restored]) {
+      expect(value.lastFinishedTurnId).toBe(turn.id)
+      expect({ ...value }).not.toHaveProperty('lastFinishedTurnId')
+      expect(JSON.stringify(value)).not.toContain('native-private')
+    }
+    expect(goCodexThreadHistory(thread, 'chat', undefined, 2).lastFinishedTurnId).toBeUndefined()
+    expect(goCodexThreadHistory({ ...thread, archived: true }, 'chat').lastFinishedTurnId).toBeUndefined()
+    expect(goCodexThreadHistory({ ...thread, cwd: homedir() }, 'chat').lastFinishedTurnId).toBeUndefined()
+    const last = { ...turn, id: 'last', status: 'interrupted', completedAt: null, durationMs: null }
+    const marker = (patch: Record<string, unknown>) =>
+      goCodexThreadHistory({ ...project, turns: [turn, { ...last, ...patch }] }, 'chat').lastFinishedTurnId
+    expect(marker({})).toBe(last.id)
+    for (const patch of [
+      { status: 'inProgress' }, { status: 'running' }, { status: 'failed' }, { error: {} }, { status: undefined },
+      { completedAt: 123 }, { durationMs: 0 }, { items: [prompt('ask')] },
+      { items: [{ ...reply('progress'), phase: 'commentary' }] },
+      { items: [{ ...reply('notice'), delivery: 'immediate' }] },
+    ]) expect(marker(patch)).toBeUndefined()
   })
 
   it('checks the current catalog for non-project chats and masks read-only home history', async () => {

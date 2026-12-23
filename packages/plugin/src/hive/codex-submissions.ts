@@ -1,3 +1,5 @@
+import { GoFollowups } from './go-followups.js'
+
 export class SubmissionUnknown extends Error {}
 
 interface Receipt {
@@ -10,6 +12,7 @@ interface Receipt {
 // One ledger per Host, shared across reconnects. Never retain message text,
 // reissue a turn after a timeout, or report a possibly sent turn as not-live.
 export class CodexSubmissions {
+  readonly followups = new GoFollowups()
   private readonly entries = new Map<string, Receipt>()
 
   // Only the turn/start reply ties an initiating phone message to a native

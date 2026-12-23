@@ -96,9 +96,18 @@ export class CodexPeerBridge {
     return activity
   }
 
-  async readHiveHistory(threadId: string, cwd?: string, limit?: number, prepareResume = false) {
+  async readHivePicture(threadId: string, cwd: string,
+    read: (path: unknown, check: () => void) => Promise<{ base64: string } | undefined>) {
     this.requireOpen()
-    const history = await this.domain.readHiveHistory(this.context.connectionId, this, threadId, cwd, limit, prepareResume)
+    const image = await this.domain.readHivePicture(this.context.connectionId, this, threadId, cwd, read)
+    this.requireOpen()
+    return image
+  }
+
+  async readHiveHistory(threadId: string, cwd?: string, limit?: number, prepareResume = false,
+    pictures?: import('../hive/history.js').GoPictureProjector) {
+    this.requireOpen()
+    const history = await this.domain.readHiveHistory(this.context.connectionId, this, threadId, cwd, limit, prepareResume, pictures)
     this.requireOpen()
     return history
   }

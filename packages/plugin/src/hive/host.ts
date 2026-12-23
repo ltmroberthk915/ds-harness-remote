@@ -22,6 +22,9 @@ import type { HiveChange } from './settings.js'
 import { DraftDelivery } from '../codex/visible-drafts.js'
 import { archivedCodexPrefix, CodexObservers } from './codex-observers.js'
 import { CodexSubmissions, SubmissionUnknown } from './codex-submissions.js'
+import { goImageLimits, goImages, codexInput, promptLabel } from './go-images.js'
+import { GoDesktopPictures } from './go-desktop-pictures.js'
+import { pendingEvent } from './go-followups.js'
 
 const maxDirectSessions = 8
 const hiveKey = z.string().min(1).max(256)
@@ -51,14 +54,18 @@ const hiveRequest = z.discriminatedUnion('op', [
   z.object({ op: z.literal('mode'), key: hiveSessionKey, mode: directMode }).strict(),
   z.object({ op: z.literal('attach'), key: hiveSessionKey, feed: z.literal(true) }).strict(),
   z.object({ op: z.literal('close'), key: hiveSessionKey }).strict(),
-  z.object({ op: z.literal('submit'), key: hiveSessionKey, placement: z.literal('turn').optional(),
-    input: z.object({ text: z.string().min(1).max(64 * 1024), clientMessageId: hiveKey }).strict() }).strict(),
+  z.object({ op: z.literal('submit'), key: hiveSessionKey, placement: z.enum(['turn', 'followup']).optional(),
+    input: z.object({ text: z.string().max(64 * 1024).default(''), clientMessageId: hiveKey, images: goImages.optional() })
+      .strict().refine(input => !!input.text.trim() || !!input.images?.length) }).strict(),
   z.object({ op: z.literal('cancel'), key: hiveSessionKey, target: z.object({ instanceId: hiveKey, turnToken: z.number().int() }).strict().optional() }).strict(),
   z.object({ op: z.literal('ask-answer'), key: hiveSessionKey, ask: hiveKey, option: z.enum(['allow-once', 'reject']),
     text: z.string().max(1024).optional() }).strict(),
   z.object({ op: z.literal('permission'), key: hiveSessionKey, requestId: hiveKey, decision: onceDecision }).strict(),
 ])
 const hiveEnvelope = z.object({ args: z.object({ request: hiveRequest }).strict() }).strict()
+const pictureEnvelope = z.object({ args: z.object({ request: z.object({
+  key: hiveSessionKey, id: z.string().regex(/^[a-f0-9]{64}$/),
+}).strict() }).strict() }).strict()
 const ownerSubscription = z.object({
   args: z.object({ request: z.object({ key: hiveSessionKey }).strict() }).strict(),
 }).strict()
@@ -96,7 +103,7 @@ const hiveSubscription = z.object({
     }).strict(),
   }).strict(),
 }).strict()
-type Peer = Pick<CodexPeerBridge, 'call' | 'openStream' | 'closeStream' | 'respond'> & Partial<Pick<CodexPeerBridge, 'readHiveHistory' | 'probeHiveDesktop' | 'hiveRevision'>>
+type Peer = Pick<CodexPeerBridge, 'call' | 'openStream' | 'closeStream' | 'respond'> & Partial<Pick<CodexPeerBridge, 'readHiveHistory' | 'readHivePicture' | 'probeHiveDesktop' | 'hiveRevision'>>
 type Claim = NonNullable<ReturnType<CodexObservers['claim']>>
 type AcpPeer = Pick<AcpPeerBridge, 'hasStreamFor' | 'call' | 'callHive' | 'openStream' | 'closeStream' | 'respond'>
 interface Agent { id: string; label: string; acp?: string }
@@ -125,9 +132,9 @@ function rejectedRequest(payload: unknown, issue: z.core.$ZodIssue, logger?: Saf
     hint = 'Wait for the current turn to finish before sending another message.'
   } else if (field === 'feed') {
     hint = 'Reconnect to Hive in DSH Go before opening this session.'
-  } else if (issue.code === 'unrecognized_keys' && (
-    (operation === 'room-say' && issue.keys.includes('files')) || (operation === 'submit' && issue.keys.includes('images'))
-  )) {
+  } else if (field === 'input' && issue.path[3] === 'images') {
+    hint = 'Use up to four PNG, JPEG or WebP images totalling at most 1 MiB.'
+  } else if (issue.code === 'unrecognized_keys' && operation === 'room-say' && issue.keys.includes('files')) {
     hint = 'Only text messages are supported here.'
   }
   if (operation !== 'unknown') logger?.warn('hive request rejected', { operation, field, reason })
@@ -180,6 +187,7 @@ class Session {
   seq = 0
   busy = false
   turnId?: string
+  lastFinishedTurnId?: string
   attempt?: string
 
   constructor(readonly feeds: HiveFeeds, readonly sessionId: string, readonly cwd: string, readonly agent: Agent) {
@@ -326,6 +334,7 @@ class Session {
         this.message(string(item.id) ?? this.attempt ?? String(this.turn), item.text)
       }
     } else if (method === 'turn/completed' && this.busy) {
+      this.lastFinishedTurnId = turn.status === 'completed' ? turnId ?? this.turnId : undefined
       this.finish(turn.status === 'completed' ? 'completed' : turn.status === 'interrupted' ? 'cancelled' : 'failed')
     }
   }
@@ -336,6 +345,7 @@ export class HiveHost {
   private readonly feeds: HiveFeeds
   private readonly guests: GuestRooms
   private readonly observers: CodexObservers
+  private readonly pictures = new GoDesktopPictures()
   private readonly deletedRooms = new Set<string>()
   private readonly changingRooms = new Set<string>()
   private readonly rooms = new Map<string, Room>()
@@ -534,6 +544,82 @@ export class HiveHost {
     })()
   }
 
+  // Never add private attachment capabilities to the shared Hive feed.
+  private inputState(key: string) {
+    if (!this.directGo || this.closed || !key.startsWith('codex/')) return
+    const session = this.sessions.get(key)
+    if (!session) return this.observers.inputState(key)
+    if (session.agent.id !== 'codex' || session.visitor || session.room) return
+    return { cwd: session.cwd, feed: session.feed, active: session.turnId, busy: session.busy, finished: session.lastFinishedTurnId }
+  }
+
+  async image(payload: unknown) {
+    const request = pictureEnvelope.safeParse(payload)
+    if (!request.success || !this.peer.readHivePicture) return
+    const { key, id } = request.data.args.request
+    const scope = this.inputState(key)
+    if (!scope || !this.pictures.has(key, id)) return
+    try {
+      this.agent('codex')
+      const result = await this.peer.readHivePicture(key.slice('codex/'.length), scope.cwd, (path, check) =>
+        this.pictures.read(key, id, path, () => {
+          check()
+          this.lifetime.signal.throwIfAborted()
+          this.ownerLifetime.signal.throwIfAborted()
+        }))
+      if (this.inputState(key)?.feed === scope.feed) return result
+    } catch { /* File and authorization errors must not expose paths. */ }
+  }
+
+  private inputView(view: JsonRecord) {
+    if (typeof view.key !== 'string' || !this.inputState(view.key)) return view
+    return { ...view, capabilities: { ...record(view.capabilities), images: goImageLimits, queues: true } }
+  }
+
+  private submitGo(req: Extract<z.infer<typeof hiveRequest>, { op: 'submit' }>) {
+    const scope = this.inputState(req.key)
+    const queue = this.submissions.followups
+    if (!this.directGo || (!scope && (req.input.images || req.placement === 'followup'))) {
+      return Promise.resolve({ accepted: false, reason: '当前会话不可写，请重新连接可写的 Codex 对话。' })
+    }
+    if (queue.get(this.peerDeviceId, req.key)) {
+      return Promise.resolve({ accepted: false, reason: '已有一条消息在排队，请稍后再发。' })
+    }
+    if (scope?.busy && req.placement === 'followup') {
+      if (!scope.active || !this.feeds.ownerWatched(scope.feed) ||
+        !queue.put(this.peerDeviceId, req.key, scope.cwd, scope.active, req.input)) {
+        return Promise.resolve({ accepted: false, reason: '当前无法排队，请等本轮结束后再发。' })
+      }
+      this.feeds.wakeOwner(scope.feed)
+      return Promise.resolve({ accepted: true })
+    }
+    return this.dispatch(req)
+  }
+
+  // Drain only on an authenticated watch, after a positive matching turn
+  // boundary. A stale desktop activity timeout is never proof of completion.
+  private async drainGo(key: string, signal: AbortSignal) {
+    const queue = this.submissions.followups
+    const waiting = queue.get(this.peerDeviceId, key)
+    const scope = this.inputState(key)
+    if (!scope || !waiting || signal.aborted || !this.feeds.ownerWatched(scope.feed)) return
+    if (scope.active === waiting.after && scope.cwd === waiting.cwd) return
+    if (!queue.take(this.peerDeviceId, key, waiting)) return
+    this.feeds.wakeOwner(scope.feed)
+    let warning = '对话已变化或未确认上一轮正常结束，排队消息未发送，请重新选择附件再发送。'
+    if (!scope.busy && scope.finished === waiting.after && scope.cwd === waiting.cwd) {
+      try {
+        const result = await this.dispatch({ op: 'submit', key, input: waiting.input }, undefined, waiting.after)
+        if (record(result).accepted === true) return
+      } catch (error) {
+        if (error instanceof SubmissionUnknown) warning = '无法确认排队消息是否已送达，请先查看对话，避免重复发送。'
+      }
+    }
+    if (this.inputState(key)?.feed === scope.feed) {
+      this.feeds.append(scope.feed, { type: 'notice', level: 'warning', text: warning })
+    }
+  }
+
   private async *ownerWatch(key: string, signal: AbortSignal, logger?: SafeLogger, mode?: () => string | undefined, transferFrames = false) {
     // Let stream.open enqueue its small ACK before a warm snapshot, including
     // when no App Server round trip is needed for an already open writer.
@@ -550,57 +636,84 @@ export class HiveHost {
     let first = true
     let title = string(view.title)
     let turnState: string | undefined
+    let pendingId: string | undefined
+    let offExpiry: (() => void) | undefined
+    const unsubscribe = () => offExpiry?.()
+    signal.addEventListener('abort', unsubscribe, { once: true })
+    const feed = view.feed
     const drafts = !session && key.startsWith('codex/') ? new DraftDelivery() : undefined
-    for await (const change of this.feeds.ownerEvents(view.feed, signal)) {
-      if (signal.aborted || change.reset) return // Go reattaches on stream loss.
-      if (change.closed) {
-        if (!first) yield { op: 'closed', reason: 'ended' }
-        return
-      }
-      const status = record(change.state)
-      const current = { ...view, ...status }
-      const prefix = first ? session?.replay ?? this.observers.earlier(key) : []
-      const snapshot = first
-      const nextTitle = string(current.title)
-      // Stock Go rebuilds and saves the whole transcript even for an empty
-      // delta. Omit redundant idle state ticks but keep actual turn changes.
-      const nextState = JSON.stringify([current.instanceId, current.activeTurn, current.status])
-      const delivered = drafts ? drafts.project(change.events, this.observers.draft(key)) : change.events
-      if (!snapshot && !delivered.length && title === nextTitle && nextState === turnState) continue
-      const stateChanged = nextState !== turnState
-      turnState = nextState
-      if (!first && nextTitle && nextTitle !== title) {
-        yield { op: 'events', activeTurn: current.activeTurn, instanceId: current.instanceId,
-          events: [{ type: 'session.title', title: nextTitle }] }
-      }
-      title = nextTitle
-      let count = 0
-      let pages = 0
-      // Only the first logical frame populates the stock client's static
-      // history. Subsequent frames animate on first scroll into view. Let
-      // the wire layer fragment the snapshot and use its negotiated transfer
-      // mechanism for larger histories. Additional pages are never dropped.
-      const relay = mode?.() === 'Relay'
-      const budget = snapshot
-        ? transferFrames ? (relay ? 8 : 16) * 1024 * 1024 : MAX_SECURE_MESSAGE_BYTES - 256 * 1024
-        : (relay ? 12 : 48) * 1024
-      // Stock Go's transcript consumes inner status events. Keep a desktop
-      // writer observational: never advertise an interrupt or approval target.
-      const tail = !session && stateChanged && current.status === 'running'
-        ? [...delivered, { type: 'session.status', status: 'running' }] : delivered
-      for (const events of ownerPages(prefix, tail, budget)) {
-        pages++
-        if (signal.aborted || !this.directGo) return
-        count += events.length
-        if (first) {
-          first = false
-          yield { ...current, events }
-          logger?.info('Go chat first page sent', { readMs, elapsedMs: Date.now() - started, count })
-        } else {
-          yield { op: 'events', events, activeTurn: current.activeTurn, instanceId: current.instanceId }
+    try {
+      for await (const change of this.feeds.ownerEvents(view.feed, signal)) {
+        if (signal.aborted || change.reset) return // Go reattaches on stream loss.
+        if (change.closed) {
+          if (!first) yield { op: 'closed', reason: 'ended' }
+          return
         }
+        const status = record(change.state)
+        const current = { ...view, ...status }
+        const prefix = first ? session?.replay ?? this.observers.earlier(key) : []
+        const snapshot = first
+        const nextTitle = string(current.title)
+        // Stock Go rebuilds and saves the whole transcript even for an empty
+        // delta. Omit redundant idle state ticks but keep actual turn changes.
+        const nextState = JSON.stringify([current.instanceId, current.activeTurn, current.status])
+        let delivered = drafts ? drafts.project(change.events, this.observers.draft(key)) : change.events
+        const scope = this.inputState(key)
+        const waiting = scope && this.submissions.followups.get(this.peerDeviceId, key)
+        const queuedInput = waiting && scope?.cwd === waiting.cwd ? waiting.input : undefined
+        if (queuedInput?.clientMessageId !== pendingId) {
+          pendingId = queuedInput?.clientMessageId
+          offExpiry?.()
+          offExpiry = queuedInput ? this.submissions.followups.notifyExpiry(this.peerDeviceId, key, () => {
+            if (this.inputState(key)?.feed === feed) {
+              this.feeds.append(feed, { type: 'notice', level: 'warning', text: '排队已超过 15 分钟，消息未发送，请重新选择附件。' })
+              this.feeds.wakeOwner(feed)
+            }
+          }) : undefined
+          delivered = [pendingEvent(queuedInput), ...delivered]
+        }
+        if (waiting && (scope?.active !== waiting.after || scope.cwd !== waiting.cwd)) {
+          setImmediate(() => { void this.drainGo(key, signal) })
+        }
+        if (!snapshot && !delivered.length && title === nextTitle && nextState === turnState) continue
+        const stateChanged = nextState !== turnState
+        turnState = nextState
+        if (!first && nextTitle && nextTitle !== title) {
+          yield { op: 'events', activeTurn: current.activeTurn, instanceId: current.instanceId,
+            events: [{ type: 'session.title', title: nextTitle }] }
+        }
+        title = nextTitle
+        let count = 0
+        let pages = 0
+        // Only the first logical frame populates the stock client's static
+        // history. Subsequent frames animate on first scroll into view. Let
+        // the wire layer fragment the snapshot and use its negotiated transfer
+        // mechanism for larger histories. Additional pages are never dropped.
+        const relay = mode?.() === 'Relay'
+        const budget = snapshot
+          ? transferFrames ? (relay ? 8 : 16) * 1024 * 1024 : MAX_SECURE_MESSAGE_BYTES - 256 * 1024
+          : (relay ? 12 : 48) * 1024
+        // Stock Go's transcript consumes inner status events. Keep a desktop
+        // writer observational: never advertise an interrupt or approval target.
+        const tail = !session && stateChanged && current.status === 'running'
+          ? [...delivered, { type: 'session.status', status: 'running' }] : delivered
+        for (const events of ownerPages(prefix, tail, budget)) {
+          pages++
+          if (signal.aborted || !this.directGo) return
+          count += events.length
+          if (first) {
+            first = false
+            yield { ...this.inputView(current), events }
+            logger?.info('Go chat first page sent', { readMs, elapsedMs: Date.now() - started, count })
+          } else {
+            yield { op: 'events', events, activeTurn: current.activeTurn, instanceId: current.instanceId }
+          }
+        }
+        if (snapshot && !signal.aborted) logger?.info('Go chat snapshot sent', { count, pages, readMs, elapsedMs: Date.now() - started })
       }
-      if (snapshot && !signal.aborted) logger?.info('Go chat snapshot sent', { count, pages, readMs, elapsedMs: Date.now() - started })
+    } finally {
+      signal.removeEventListener('abort', unsubscribe)
+      unsubscribe()
     }
   }
 
@@ -609,6 +722,7 @@ export class HiveHost {
     const stream = this.feeds.watch(node, signal, { hiveOnly: hiveOnly === true })
     if (this.feeds.directRole(node) === 'restricted') {
       this.ownerLifetime.abort()
+      this.pictures.clear()
       this.observers.close()
     }
     this.publish()
@@ -789,7 +903,9 @@ export class HiveHost {
       threadId = threadId.slice(archivedCodexPrefix.length)
     }
     if (this.directGo && !room && this.peer.readHiveHistory) {
-      const history = await this.peer.readHiveHistory(threadId, cwd, limit, prepareResume)
+      const project = limit === undefined && key === 'codex/' + threadId
+        ? (content: unknown) => this.pictures.project(key, content) : undefined
+      const history = await this.peer.readHiveHistory(threadId, cwd, limit, prepareResume, project)
       if (this.closed || !this.directGo) throw new Error('closed')
       return restorePromptIds(history, this.submissions.promptIds(this.peerDeviceId, key))
     }
@@ -799,7 +915,7 @@ export class HiveHost {
   }
 
   private async open(agent: Agent, target: Extract<z.infer<typeof hiveRequest>, { op: 'open' }>['target'],
-    mode?: DirectMode, forRoom = false, claim?: Claim) {
+    mode?: DirectMode, forRoom = false, claim?: Claim, after?: string) {
     if (mode && !acceptsMode(agent, mode)) throw new ModeUnavailable()
     if (agent.id === 'codex' && target.kind === 'resume' && target.sessionId.startsWith(archivedCodexPrefix)) {
       throw new Error('history-only')
@@ -831,6 +947,7 @@ export class HiveHost {
           result = { thread: { id: loaded.sessionId ?? sessionId, cwd: history.cwd } }
         } else {
           history = await this.codexHistory(sessionId, target.cwd, undefined, true, forRoom)
+          if (after && history.lastFinishedTurnId !== after) throw new Error('stale-followup')
           if (history.historyOnly || ((forRoom || this.directGo || claim) && history.activeTurnId)) throw new Error('busy')
           if (claim && (!this.directGo || !claim.current() || history.cwd !== claim.cwd)) throw new Error('scope-changed')
           result = await this.peer.call({ method: 'thread/resume', params: { threadId: sessionId } })
@@ -963,10 +1080,14 @@ export class HiveHost {
     try {
       const req = parsed.data.args.request
       if (this.directGo && req.op === 'submit' && req.key.startsWith('codex/')) {
-        const result = await this.submissions.once(this.peerDeviceId, req.key, req.input.clientMessageId, () => this.dispatch(req))
+        const result = await this.submissions.once(this.peerDeviceId, req.key, req.input.clientMessageId, () => this.submitGo(req))
         return { ok: true, result }
       }
-      return { ok: true, result: await this.dispatch(req) }
+      if (req.op === 'submit' && (req.input.images || req.placement === 'followup')) {
+        return { ok: false, error: { code: 'unsupported', message: 'Only private Codex chats accept these inputs.' } }
+      }
+      const result = await this.dispatch(req)
+      return { ok: true, result: req.op === 'open' || req.op === 'attach' ? this.inputView(record(result)) : result }
     } catch (error) {
       if (error instanceof SubmissionUnknown) {
         return { ok: false, error: { code: 'submission-unknown', message: 'Delivery is unconfirmed. Check the conversation before sending again.' } }
@@ -986,7 +1107,7 @@ export class HiveHost {
     }
   }
 
-  private async dispatch(req: z.infer<typeof hiveRequest>, visitor?: VisitingSeat): Promise<unknown> {
+  private async dispatch(req: z.infer<typeof hiveRequest>, visitor?: VisitingSeat, after?: string): Promise<unknown> {
     if (this.closed) throw new Error('closed')
     if (req.op === 'list') return {
       // Go already supplies the native DSH drawer. Keep explicit probes and Hive seats available.
@@ -1144,7 +1265,7 @@ export class HiveHost {
           if (!claim) return { accepted: false, reason: 'busy' }
           try {
             session = await this.open(this.agent('codex'),
-              { kind: 'resume', sessionId: claim.sessionId, cwd: claim.cwd }, undefined, false, claim)
+              { kind: 'resume', sessionId: claim.sessionId, cwd: claim.cwd }, undefined, false, claim, after)
           } finally { claim.release() }
         }
       }
@@ -1164,14 +1285,20 @@ export class HiveHost {
     if (session.modeChange === 'pending' || (req.op === 'submit' && session.modeChange === 'unconfirmed')) throw new Error('mode-unconfirmed')
     if (req.op === 'attach') return session.view()
     if (req.op === 'submit') {
-      const { clientMessageId, text } = req.input
+      const { clientMessageId, text, images } = req.input
+      if ((images || after) && (!this.directGo || session.agent.id !== 'codex' || visitor || session.room || session.visitor ||
+        (after && !this.feeds.ownerWatched(session.feed)))) {
+        return { accepted: false }
+      }
       if (session.busy || session.submitted.has(clientMessageId) || session.submitted.size >= 2048) {
         return { accepted: false, reason: 'busy' }
       }
       session.submitted.add(clientMessageId)
       session.busy = true
       const turn = ++session.turn
-      session.emit('user.message', { id: clientMessageId, anchor: clientMessageId, text, source: 'user', blocks: [] })
+      const refs = images && this.pictures.project(req.key, codexInput(text, images))
+      session.emit('user.message', { id: clientMessageId, anchor: clientMessageId, text: promptLabel(text, images?.length ?? 0),
+        source: 'user', blocks: [], ...(refs?.length ? { images: refs } : {}) })
       session.emit('turn.start', { origin: 'user' })
       session.state()
       this.publish()
@@ -1186,7 +1313,7 @@ export class HiveHost {
           if (session.busy && session.turn === turn) session.turnId = string(reply.turnId) ?? String(turn)
           return { accepted: true }
         }
-        const result = record(await this.peer.call({ method: 'turn/start', params: { threadId, input: [{ type: 'text', text }] } }))
+        const result = record(await this.peer.call({ method: 'turn/start', params: { threadId, input: codexInput(text, images) } }))
         const turnId = string(record(result.turn).id)
         if (turnId && this.directGo) this.submissions.confirm(this.peerDeviceId, req.key, clientMessageId, turnId)
         if (session.busy && session.turn === turn) session.turnId ??= turnId
@@ -1307,6 +1434,7 @@ export class HiveHost {
 
   close() {
     this.closed = true
+    this.pictures.clear()
     this.guests.close()
     this.observers.close()
     this.lifetime.abort()

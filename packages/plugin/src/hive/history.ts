@@ -4,6 +4,7 @@ import { normalizeTime } from '../codex/virtual-values.js'
 import { normalizeCodexPathForCompare } from '../codex/workspace-authority.js'
 import { isCodexNativeHistoryPage, type NativeEvent } from '../codex/virtual-history.js'
 import { array, record, string, type JsonRecord } from '../virtual-harness-core.js'
+import { promptLabel } from './go-images.js'
 
 export interface GoCodexHistory {
   events: JsonRecord[]
@@ -22,6 +23,7 @@ export interface GoCodexHistory {
   revision?: number
   // Internal index only. Never add native turn identifiers to the Go wire events.
   promptTurns?: ReadonlyMap<number, string>
+  lastFinishedTurnId?: string
 }
 
 // Native-page fallback for peers that lack the dedicated text projection.
@@ -33,9 +35,10 @@ export function goCodexHistory(page: unknown, threadId: string, cwd?: string, li
   return Object.assign(history, { cwd: page.header.cwd, turn: page.nextTurn, seq: page.cursor + 1, activeTurnId: page.activeTurnId })
 }
 
-function withEarlier(history: GoCodexHistory, earlier?: JsonRecord[], title?: string): GoCodexHistory {
+function withEarlier(history: GoCodexHistory, earlier?: JsonRecord[], title?: string, lastFinishedTurnId?: string): GoCodexHistory {
   if (title) Object.defineProperty(history, 'title', { value: title, enumerable: false })
   if (earlier) Object.defineProperty(history, 'earlierEvents', { value: earlier, enumerable: false })
+  if (lastFinishedTurnId) Object.defineProperty(history, 'lastFinishedTurnId', { value: lastFinishedTurnId, enumerable: false })
   return history
 }
 
@@ -59,7 +62,27 @@ function titleLine(value: unknown): string | undefined {
 // quoted examples, code fences and ordinary replies containing it are retained.
 const silentHeartbeat = /^\s*<heartbeat>\s*<automation_id>[a-fA-F0-9]{8}-(?:[a-fA-F0-9]{4}-){3}[a-fA-F0-9]{12}<\/automation_id>\s*<decision>DONT_NOTIFY<\/decision>\s*<message>[^<]*<\/message>\s*<\/heartbeat>\s*$/u
 
-function visibleText(item: JsonRecord): string {
+function isPromptImage(value: unknown): boolean {
+  const block = record(value)
+  if (block.type === 'localImage') return !!string(block.path)
+  return (block.type === 'image' || block.type === 'input_image') && !!(
+    string(block.url) || string(block.image_url) || string(record(block.image_url).url) ||
+    string(block.data) || string(record(block.attachment).attachmentId))
+}
+
+function promptText(text: string, content: unknown): string {
+  const count = array(content).filter(isPromptImage).length
+  if (!count) return text
+  // Desktop may duplicate local image paths in its generated attachment preamble.
+  // Strip only that envelope, never text that merely mentions an image.
+  if (/^\s*#{1,3}[ \t]+Files mentioned by the user:[ \t]*\r?\n/i.test(text)) {
+    const marker = /^#{1,3}[ \t]*My request(?: for Codex)?[ \t]*:[ \t]*(?:\r?\n)?/im.exec(text)
+    if (marker && /^Image attachment: true\s*$/im.test(text.slice(0, marker.index))) text = text.slice(marker.index + marker[0].length)
+  }
+  return promptLabel(text, count)
+}
+
+function plainText(item: JsonRecord): string {
   if (item.type === 'agentMessage') {
     const moderation = record(item.moderation)
     const display = record(moderation.display)
@@ -68,21 +91,66 @@ function visibleText(item: JsonRecord): string {
   if (typeof item.text === 'string') return item.text
   const content = item.content ?? item.input
   if (typeof content === 'string') return content
-  return array(content).map(part => {
+  const parts = array(content)
+  const texts = parts.map(part => {
     if (typeof part === 'string') return part
     const block = record(part)
     return block.type === 'text' || block.type === 'input_text' || block.type === 'output_text'
       ? string(block.text) ?? '' : ''
-  }).join('')
+  })
+  // Only remove a desktop envelope around an actual image block. Literal
+  // examples in a prompt, including a complete <image></image>, are text.
+  let leadingImage = false
+  let trailingImage = false
+  if (item.type === 'userMessage') {
+    for (let i = 1; i < parts.length; i++) {
+      if (!isPromptImage(parts[i])) continue
+      const before = texts[i - 1]!
+      const after = texts[i + 1] ?? ''
+      const opening = /<image(?: name=(?:"\[Image #\d+\]"|\[Image #\d+\]) path="[^"\r\n]*")?>\s*$/u.exec(before)
+      if (!opening || (opening[0].trim() === '<image>' && !/^\s*<\/image>/u.test(after))) continue
+      texts[i - 1] = before.slice(0, opening.index)
+      if (after) texts[i + 1] = after.replace(/^\s*<\/image>/u, '')
+      if (i === 1 && !opening.index) leadingImage = true
+      if (i >= parts.length - 2 && !texts[i + 1]) trailingImage = true
+    }
+  }
+  let text = texts.join('')
+  if (leadingImage) text = text.trimStart()
+  if (trailingImage) text = text.trimEnd()
+  return text
 }
 
-// Keep item identity and position for writer replay reconciliation. Only
-// visible text is needed across pages, never a tool result or image body.
-export function goTextItem(item: JsonRecord): JsonRecord {
+function visibleText(item: JsonRecord): string {
+  const text = plainText(item)
+  return item.type === 'userMessage' ? promptText(text, item.content ?? item.input) : text
+}
+
+export type GoPictureProjector = (content: unknown) => JsonRecord[]
+
+// Only this host's projector can attach metadata. Never trust an images
+// property from a native item, or retain the image bytes between pages.
+const projectedImages = new WeakMap<JsonRecord, JsonRecord[]>()
+
+function promptImages(item: JsonRecord, pictures?: GoPictureProjector) {
+  if (item.type !== 'userMessage') return
+  const content = item.content ?? item.input
+  // Array.map(goTextItem) supplies a numeric index as the second argument.
+  if (content != null && typeof pictures === 'function') return pictures(content)
+  return projectedImages.get(item)
+}
+
+// Keep item identity and position for writer replay reconciliation.
+export function goTextItem(item: JsonRecord): JsonRecord
+export function goTextItem(item: JsonRecord, pictures?: GoPictureProjector): JsonRecord
+export function goTextItem(item: JsonRecord, pictures?: GoPictureProjector): JsonRecord {
   const { type, id, createdAt } = item
   if (type !== 'agentMessage' && type !== 'userMessage') return { id }
   const text = visibleText(item)
-  return { type, id, createdAt, text, phase: item.phase, delivery: item.delivery == null ? null : true }
+  const projected = { type, id, createdAt, text, phase: item.phase, delivery: item.delivery == null ? null : true }
+  const images = promptImages(item, pictures)
+  if (images?.length) projectedImages.set(projected, images)
+  return projected
 }
 
 // A single huge response cannot fit the normal feed. On the direct Go
@@ -107,6 +175,7 @@ function messageParts(text: string, splitLarge: boolean): string[] {
 // must never crowd visible history out of the budget or appear in the feed.
 export function goCodexThreadHistory(
   thread: JsonRecord, threadId: string, cwd?: string, limit?: number, splitLarge = false,
+  pictures?: GoPictureProjector,
 ): GoCodexHistory {
   const path = string(thread.cwd)
   if (thread.id !== threadId || !Array.isArray(thread.turns) || (cwd && cwd !== '~' && path !== cwd)) {
@@ -117,6 +186,7 @@ export function goCodexThreadHistory(
   const events: JsonRecord[] = []
   let turn = 0
   let activeTurnId: string | undefined
+  let lastFinishedTurnId: string | undefined
   const promptTurns = new Map<number, string>()
   let title = limit === undefined ? titleLine(thread.name) ?? titleLine(thread.preview) : undefined
   for (const rawTurn of thread.turns) {
@@ -127,6 +197,7 @@ export function goCodexThreadHistory(
     const turnId = string(current.id)
     if (running) activeTurnId = turnId
     let sawPrompt = false
+    let hasFinal = false
     events.push({ type: 'turn.start', seq: events.length + 1, time, turn, origin: 'user' })
     for (const [index, rawItem] of array(current.items).entries()) {
       const item = record(rawItem)
@@ -138,16 +209,25 @@ export function goCodexThreadHistory(
       if (!user && item.type !== 'agentMessage') continue
       const text = visibleText(item)
       if (!text || (!user && silentHeartbeat.test(text))) continue
-      if (limit === undefined && user && !title) title = titleLine(text)
+      if (!user && item.phase === 'final_answer' && item.delivery == null) hasFinal = true
+      if (limit === undefined && user && !title) title = titleLine(text.replace(/^\[图片 × \d+\]\n/, ''))
       const id = string(item.id) || 'history-' + (string(current.id) || turn) + '-' + index
       if (prompt && turnId) promptTurns.set(events.length + 1, turnId)
       const itemTime = normalizeTime(item.createdAt) || time
+      const images = promptImages(item, pictures)
       for (const [part, body] of messageParts(text, splitLarge).entries()) {
         const base = { seq: events.length + 1, time: itemTime, turn }
-        events.push(messageEvent(base, user, part ? id + '-part-' + part : id, body))
+        const event = messageEvent(base, user, part ? id + '-part-' + part : id, body)
+        if (!part && images?.length) event.images = images
+        events.push(event)
       }
     }
     if (running) continue
+    // A separate App Server can report an interrupted turn without a closing
+    // timestamp even after its ordinary final answer was persisted.
+    if (turn === thread.turns.length && limit === undefined && !historyOnly && !activeTurnId && current.error == null
+      && (current.status === 'completed' || (current.status === 'interrupted' && current.completedAt === null
+        && current.durationMs == null && hasFinal))) lastFinishedTurnId = turnId
     const kind = current.status === 'failed' || current.error != null ? 'failed'
       : ['interrupted', 'cancelled', 'canceled', 'aborted'].includes(String(current.status)) ? 'cancelled' : 'completed'
     events.push({ type: 'turn.end', seq: events.length + 1, turn, reason: { kind },
@@ -158,7 +238,7 @@ export function goCodexThreadHistory(
   if (limit !== undefined && floor) for (const seq of promptTurns.keys()) if (seq <= floor) promptTurns.delete(seq)
   return withEarlier({ ...bounded, promptTurns, cwd: historyOnly ? '~' : path, seq: events.length, turn, activeTurnId,
     ...(typeof thread.updatedAt === 'number' && Number.isFinite(thread.updatedAt) ? { revision: thread.updatedAt } : {}),
-    ...(historyOnly ? { historyOnly: true } : {}) }, limit === undefined ? events.slice(0, floor) : undefined, title)
+    ...(historyOnly ? { historyOnly: true } : {}) }, limit === undefined ? events.slice(0, floor) : undefined, title, lastFinishedTurnId)
 }
 
 // Go clears a pending send only after observing its original ID. Restore it
@@ -180,7 +260,8 @@ export function restorePromptIds(history: GoCodexHistory, ids: ReadonlyMap<strin
   if (!changed) return history
   const bounded = boundedText(events)
   if (earlier && bounded.hasEarlier) earlier.push(...events.slice(0, events.length - bounded.events.length))
-  return withEarlier({ ...history, events: bounded.events, hasEarlier: history.hasEarlier || bounded.hasEarlier }, earlier, history.title)
+  return withEarlier({ ...history, events: bounded.events, hasEarlier: history.hasEarlier || bounded.hasEarlier },
+    earlier, history.title, history.lastFinishedTurnId)
 }
 
 export function goAcpHistory(value: unknown, cwd: string) {
@@ -214,8 +295,10 @@ function projectText(records: readonly { event: NativeEvent }[], hasMore: boolea
     } else if (event.type === 'user/message' || event.type === 'assistant/message') {
       const user = event.type === 'user/message'
       const message = user ? data : record(data.message)
-      const text = array(message.content).map(record).filter(block => block.type === 'text')
-        .map(block => string(block.text) ?? '').join('')
+      const text = codex && user
+        ? visibleText({ type: 'userMessage', content: message.content })
+        : array(message.content).map(record).filter(block => block.type === 'text')
+          .map(block => string(block.text) ?? '').join('')
       if (!text) continue
       const id = string(message.id) || 'history-' + event.seq
       events.push(messageEvent(base, user, id, text))

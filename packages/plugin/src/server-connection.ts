@@ -103,6 +103,7 @@ interface PendingTunnel {
   relayAssignment?: RelayAssignment
   dataSocket?: WebSocketLike
   dataReady?: boolean
+  goRelayReadyAt?: number
   dataSocketOpening?: Promise<void>
   abortDataSocketOpen?: () => void
   relayPacer?: RelaySendPacer
@@ -1136,6 +1137,7 @@ export class HostServerConnection {
       })
       tunnel.lease.start()
     }
+    if (mode === 'Relay' && process.env.DSH_GO_OWNER_WATCH === '1') tunnel.goRelayReadyAt = performance.now()
     this.logger.info('authenticated peer channel ready', {
       connectionId: shortId(tunnel.connectionId),
       peerDeviceId: shortId(tunnel.peer.deviceId),
@@ -1671,13 +1673,13 @@ export class HostServerConnection {
           void this.handleDataSocketFrame(tunnel, socket, frame.type, frame.payload).catch(error => {
             finish(asError(error))
             if (tunnel.dataSocket === socket && tunnel.transport === 'relay') {
-              void this.dropTunnel(tunnel.connectionId, 'CONNECTION_FAILED')
+              void this.dropRelay(tunnel, 'frame-dispatch')
             }
           })
         } catch (error) {
           finish(asError(error))
           if (tunnel.dataSocket === socket && tunnel.transport === 'relay') {
-            void this.dropTunnel(tunnel.connectionId, 'CONNECTION_FAILED')
+            void this.dropRelay(tunnel, 'frame-decode')
           }
         }
       }
@@ -1685,15 +1687,33 @@ export class HostServerConnection {
         if (tunnel.dataSocket !== socket) return
         finish(new Error('Relay data socket failed'))
       }
-      socket.onclose = () => {
+      socket.onclose = event => {
         if (tunnel.dataSocket !== socket) return
         if (!tunnel.dataReady) finish(new Error('Relay data socket closed before attach'))
-        else if (tunnel.transport === 'relay') void this.dropTunnel(tunnel.connectionId, 'CONNECTION_FAILED')
+        else if (tunnel.transport === 'relay') void this.dropRelay(tunnel, 'socket-close', event?.code)
         else this.retireDataSocket(tunnel, socket)
       }
     })
     tunnel.dataSocketOpening = opening
     await opening
+  }
+
+  // Record the first observed signal, not a guess about which peer initiated
+  // the disconnect. Do not log a socket reason, exception, frame or identity.
+  private dropRelay(
+    tunnel: PendingTunnel, cause: 'frame-dispatch' | 'frame-decode' | 'socket-close' | 'relay-detach', code?: number,
+  ): Promise<void> {
+    if (this.tunnels.get(tunnel.connectionId) !== tunnel) return Promise.resolve()
+    if (process.env.DSH_GO_OWNER_WATCH === '1') {
+      try {
+        this.logger.info('Go Relay data channel ended', {
+          cause,
+          ...(tunnel.goRelayReadyAt === undefined ? {} : { elapsedMs: Math.round(performance.now() - tunnel.goRelayReadyAt) }),
+          ...(typeof code === 'number' && Number.isInteger(code) && code >= 1000 && code <= 4999 ? { wsCode: code } : {}),
+        })
+      } catch { /* Diagnostics must never delay or prevent teardown. */ }
+    }
+    return this.dropTunnel(tunnel.connectionId, 'CONNECTION_FAILED')
   }
 
   private async handleDataSocketFrame(
@@ -1704,7 +1724,7 @@ export class HostServerConnection {
   ): Promise<void> {
     if (this.tunnels.get(tunnel.connectionId) !== tunnel || tunnel.dataSocket !== socket) return
     if (type === 'relay.detach') {
-      if (tunnel.transport === 'relay') await this.dropTunnel(tunnel.connectionId, 'CONNECTION_FAILED')
+      if (tunnel.transport === 'relay') await this.dropRelay(tunnel, 'relay-detach')
       else this.retireDataSocket(tunnel, socket)
       return
     }
