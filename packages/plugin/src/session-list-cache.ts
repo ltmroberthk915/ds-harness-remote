@@ -42,7 +42,13 @@ export interface HostSessionListCacheOptions {
 interface SessionListProjectionEntry {
   result: TypertRpcResult
   returnedCount: number
+  relay?: TypertRpcResult
 }
+
+// Only canonical, already filtered cache snapshots are reusable. Each scan
+// and archive view creates a distinct result. Never cache gateway objects,
+// request IDs, encoded envelopes or transport-specific state.
+const goProjections = new WeakMap<TypertRpcResult, SessionListProjectionEntry>()
 
 interface SessionListScanOutcome {
   sanitizedResult: TypertRpcResult
@@ -353,7 +359,9 @@ function compactGoListHints(values: Record<string, unknown>) {
 }
 
 export function goRelaySessionList(result: TypertRpcResult): TypertRpcResult {
-  return transformSessionListResult(result, rows => rows.map(row => {
+  const entry = goProjections.get(result)
+  if (entry?.relay) return entry.relay
+  const relay = transformSessionListResult(result, rows => rows.map(row => {
     if (!isRecord(row) || !isRecord(row.projections) || !isRecord(row.projections.values)) return row
     const values = { ...row.projections.values }
     for (const key of ['sessionStats', 'tokenUsage', 'contextPressure', 'contextBreakdown']) delete values[key]
@@ -372,6 +380,8 @@ export function goRelaySessionList(result: TypertRpcResult): TypertRpcResult {
     }
     return { ...row, projections: { ...row.projections, values } }
   }))
+  if (entry) entry.relay = relay
+  return relay
 }
 
 function transformSessionListResult(result: TypertRpcResult, transform: (items: unknown[]) => unknown[]): TypertRpcResult {
@@ -715,6 +725,9 @@ export class HostSessionListCache {
     const entry: SessionListProjectionEntry = {
       result,
       returnedCount: countSessionListRows(result),
+    }
+    if (process.env.DSH_GO_OWNER_WATCH === '1' && result.ok && result !== outcome.sanitizedResult) {
+      goProjections.set(result, entry)
     }
     if (outcome.projections.size >= 8) {
       outcome.projections.clear()

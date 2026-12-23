@@ -32,6 +32,7 @@ import { setBoundedLru } from '../attention-tracker/helpers.js'
 import { codexBinaryCandidates, codexBinaryCandidatesAsync } from './binary-discovery.js'
 import { CodexFrameBuffer, MAX_BUFFERED_CODEX_FRAMES } from './frame-buffer.js'
 import { CodexHistoryReader } from './history-reader.js'
+import { CodexDrafts } from './visible-drafts.js'
 import { desktopActivity, desktopCandidate, type DesktopActivity } from './desktop-activity.js'
 import { goCodexThreadHistory, goTextItem, type GoCodexHistory } from '../hive/history.js'
 import { codexThreadGoal, parseCodexCall, threadIdFromParams } from './method-policy.js'
@@ -75,6 +76,7 @@ export class CodexRemoteDomain {
   private readonly inboundChains = new Map<string, Promise<void>>()
   private readonly pendingRequestThreads = new Map<string | number, { id: string | number; threadId: string }>()
   private readonly workspaceAuthority: CodexWorkspaceAuthorityService
+  private readonly drafts = new CodexDrafts()
   private readonly historyReader: CodexHistoryReader
   private readonly frameBuffer: CodexFrameBuffer
   private readonly approvalsAndTurns: CodexApprovalTurnCoordinator
@@ -327,6 +329,11 @@ export class CodexRemoteDomain {
       const result = goCodexThreadHistory(projected, threadId, cwd, limit, true)
       if (activity && result.historyOnly) return goCodexThreadHistory(thread, threadId, cwd, limit, true)
       if (activity) result.desktopActivity = activity
+      if (process.env.DSH_GO_OWNER_WATCH === '1' && !prepareResume && limit === undefined &&
+        !result.historyOnly && !activity && result.activeTurnId && thread.archived !== true &&
+        isRecord(thread.status) && thread.status.type === 'active') {
+        result.draft = this.drafts.source(threadId, result.activeTurnId, assertCurrent)
+      }
       if (watermark !== undefined && !result.historyOnly) {
         // Only a writer preparing its own stream may retire already persisted
         // frames. An observer must not consume another connection's replay.
@@ -599,6 +606,7 @@ export class CodexRemoteDomain {
     this.permissionPresets.clear()
     this.lastConfirmedPresets.clear()
     this.frameBuffer.clear()
+    this.drafts.clear()
     this.workspaceAuthority.reset()
     if (this.rpcContext.workspaceAuthority !== this.workspaceAuthority) this.rpcContext.workspaceAuthority.reset()
     return this.approvalsAndTurns.resetAndCollectPending()
@@ -895,6 +903,7 @@ export class CodexRemoteDomain {
       method: rawFrame.method,
       params: sanitizeCodexInboundParams(rawFrame.method, rawFrame.params),
     }
+    if (process.env.DSH_GO_OWNER_WATCH === '1') this.drafts.accept(threadId, frame.method, frame.params)
     const subscribers = [...this.peers.values()].filter(peer => peer.hasThreadSubscription(threadId))
     if (subscribers.length === 0) {
       this.frameBuffer.bufferFrame(threadId, frame, receivedAt)

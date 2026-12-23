@@ -809,7 +809,7 @@ importers:
   packages/tui:
     dependencies:
       ds-harness-remote:
-        specifier: workspace:0.6.12-go.9
+        specifier: workspace:0.6.12-go.10
         version: link:../plugin
 
   packages/tui-plugin:

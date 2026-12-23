@@ -19,6 +19,7 @@ import { Room, agentId, maxRoomMembers, roomRequests, type Guest } from './room.
 import { GuestRooms, guestWorkspace, type VisitingSeat } from './guest.js'
 import type { HiveChange } from './settings.js'
 
+import { DraftDelivery } from '../codex/visible-drafts.js'
 import { archivedCodexPrefix, CodexObservers } from './codex-observers.js'
 import { CodexSubmissions, SubmissionUnknown } from './codex-submissions.js'
 
@@ -543,6 +544,7 @@ export class HiveHost {
     let first = true
     let title = string(view.title)
     let turnState: string | undefined
+    const drafts = !session && key.startsWith('codex/') ? new DraftDelivery() : undefined
     for await (const change of this.feeds.ownerEvents(view.feed, signal)) {
       if (signal.aborted || change.reset) return // Go reattaches on stream loss.
       if (change.closed) {
@@ -557,7 +559,8 @@ export class HiveHost {
       // Stock Go rebuilds and saves the whole transcript even for an empty
       // delta. Omit redundant idle state ticks but keep actual turn changes.
       const nextState = JSON.stringify([current.instanceId, current.activeTurn, current.status])
-      if (!snapshot && !change.events.length && title === nextTitle && nextState === turnState) continue
+      const delivered = drafts ? drafts.project(change.events, this.observers.draft(key)) : change.events
+      if (!snapshot && !delivered.length && title === nextTitle && nextState === turnState) continue
       const stateChanged = nextState !== turnState
       turnState = nextState
       if (!first && nextTitle && nextTitle !== title) {
@@ -578,7 +581,7 @@ export class HiveHost {
       // Stock Go's transcript consumes inner status events. Keep a desktop
       // writer observational: never advertise an interrupt or approval target.
       const tail = !session && stateChanged && current.status === 'running'
-        ? [...change.events, { type: 'session.status', status: 'running' }] : change.events
+        ? [...delivered, { type: 'session.status', status: 'running' }] : delivered
       for (const events of ownerPages(prefix, tail, budget)) {
         pages++
         if (signal.aborted) return

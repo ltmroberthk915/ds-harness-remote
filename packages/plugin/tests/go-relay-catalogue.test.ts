@@ -1,5 +1,40 @@
-import { expect, it } from 'vitest'
-import { goRelaySessionList } from '../src/session-list-cache.js'
+import { expect, it, vi } from 'vitest'
+import { goRelaySessionList, HostSessionListCache } from '../src/session-list-cache.js'
+import type { LocalTypertGateway } from '../src/typert-gateway-contract.js'
+
+it('reuses only a matching Go catalogue snapshot, never crossing archive views, scans or gateways', async () => {
+  vi.stubEnv('DSH_GO_OWNER_WATCH', '1')
+  const raw = { ok: true as const, value: { items: ['a', 'b'].map(sessionId => ({
+    sessionId, projections: { values: { title: sessionId, sessionStats: { count: 10 } } },
+  })) } }
+  let archived = ['a']
+  const dispatch = vi.fn(async () => raw)
+  const gateway = { dispatch, supportsCarrier: true } as unknown as LocalTypertGateway
+  const cache = new HostSessionListCache(gateway, { readArchivedSessionIds: () => archived })
+  const other = new HostSessionListCache(gateway)
+  const signal = new AbortController().signal
+  const payload = { args: { _request: {} } }
+  const get = async () => goRelaySessionList((await cache.get(payload, signal)).result)
+  try {
+    const first = await get()
+    expect(await get()).toBe(first)
+    const active = goRelaySessionList((await cache.get(payload, signal, 'active')).result)
+    expect(active).not.toBe(first)
+    expect(active).toMatchObject({ value: { items: [{ sessionId: 'b' }] } })
+    archived = ['b']
+    expect(await get()).not.toBe(first)
+    expect(dispatch).toHaveBeenCalledOnce()
+    archived = ['a']
+    cache.invalidate()
+    expect(await get()).not.toBe(first)
+    expect(goRelaySessionList((await other.get(payload, signal)).result)).not.toBe(first)
+    expect(goRelaySessionList(raw)).not.toBe(goRelaySessionList(raw))
+    expect(raw.value.items[0].projections.values.sessionStats.count).toBe(10)
+  } finally {
+    vi.unstubAllEnvs()
+    await Promise.all([cache.close(), other.close()])
+  }
+})
 
 it('keeps the full ordered search corpus, pending messages, model overrides and lineage in a compact Relay directory', () => {
   const inboxItem = { id: 'queued', source: { kind: 'user-rpc' }, content: [{ type: 'text', text: '完整搜索内容' }] }

@@ -16,6 +16,7 @@ export interface GoCodexHistory {
   turn: number
   seq: number
   activeTurnId?: string
+  draft?: import('../codex/visible-drafts.js').DraftSource
   desktopActivity?: import('../codex/desktop-activity.js').DesktopActivity
   historyOnly?: boolean
   revision?: number

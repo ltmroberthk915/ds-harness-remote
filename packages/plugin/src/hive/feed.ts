@@ -23,6 +23,7 @@ interface Feed {
   entries: { entry: Entry; size: number; publicEntry?: Entry }[]
 }
 interface OwnerReader {
+  dirty?: boolean
   name: string
   first: boolean
   wake?: () => void
@@ -133,6 +134,16 @@ export class HiveFeeds {
     return false
   }
 
+  // An ephemeral text update wakes only private readers. No draft bytes,
+  // cursor or even activity ticks enter the regular Hive replay buffer.
+  wakeOwner(name: string) {
+    for (const reader of this.owners) {
+      if (reader.name !== name) continue
+      reader.dirty = true
+      reader.wake?.()
+    }
+  }
+
   // Only the authenticated private watch may supply the resolved session feed.
   // No node, public route, or frames request can register an owner reader.
   async *ownerEvents(name: string, signal: AbortSignal): AsyncGenerator<{
@@ -163,12 +174,13 @@ export class HiveFeeds {
           yield { events: [], reset: !!feed, closed: !feed }
           return
         }
-        if (!first && sent === feed.head) {
+        if (!first && sent === feed.head && !reader.dirty) {
           await new Promise<void>(resolve => {
             reader.wake = () => { reader.wake = undefined; resolve() }
           })
           continue
         }
+        reader.dirty = false
         epoch = feed.epoch
         const events: unknown[] = []
         let bytes = 0

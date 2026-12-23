@@ -29,6 +29,9 @@ interface Observer {
   signature: string[]
   active?: string
   desktopActivity?: DesktopActivity
+  draft?: History['draft']
+  turn?: number
+  unlisten?: () => void
   lastState: number
   revision?: number
   lastRead: number
@@ -116,6 +119,13 @@ export class CodexObservers {
 
   has(key: string) { return this.rows.has(key) }
 
+  draft(key: string) {
+    const row = this.rows.get(key)
+    if (!row?.active || row.promoting || row.readOnly || !row.turn || !row.draft) return
+    const prefix = row.draft.read()
+    if (prefix) return { ...prefix, turn: row.turn }
+  }
+
   earlier(key: string): readonly unknown[] { return this.rows.get(key)?.earlier ?? [] }
 
   attach(key: string) {
@@ -188,6 +198,11 @@ export class CodexObservers {
     const changed = !appended || appended.length > 0 || history.activeTurnId !== row.active || history.title !== row.title
     row.active = history.activeTurnId
     row.desktopActivity = history.desktopActivity
+    row.unlisten?.()
+    row.turn = history.turn
+    row.draft = !row.readOnly && source !== 'commit' && row.active ? history.draft : undefined
+    row.unlisten = row.draft?.listen(() => this.feeds.wakeOwner(row.feed))
+    if (row.draft) this.feeds.wakeOwner(row.feed)
     row.title = history.title
     if (changed) {
       row.lastState = Date.now()
@@ -330,6 +345,7 @@ export class CodexObservers {
     const row = this.rows.get(key)
     if (row) {
       this.rows.delete(key)
+      row.unlisten?.()
       clearTimeout(row.timer)
       this.feeds.remove(row.feed)
     }

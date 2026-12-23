@@ -1,4 +1,4 @@
-import { createEvent, createRpcRequest, createRpcResponse, encodeMessage, type RemoteMessage } from '@ds-harness-remote/protocol'
+import { createEvent, createRpcError, createRpcRequest, createRpcResponse, encodeMessage, type RemoteMessage } from '@ds-harness-remote/protocol'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { ConnectionController } from '../src/connection-controller.js'
@@ -17,8 +17,14 @@ const transfer = (totalChunks: number, streamId = 'chat') => createEvent('harnes
   streamId, hasValue: true, transfer: { kind: 'chunked', transferId: 'snapshot', totalChunks, totalBytes: totalChunks * 512 * 1024 },
 })
 const read = (index: number) => createRpcRequest('harness.remote.transfer.read', { transferId: 'snapshot', index }, 'chunk-' + index)
+const follow = (streamId = 'dsh') => createRpcRequest('harness.remote.stream.open', {
+  endpoint: 'session/follow', streamId, payload: { args: { request: { address: { sessionId: 's' } } } },
+}, 'open-' + streamId)
+const snapshot = (streamId = 'dsh') => createEvent('harness.remote.frame', {
+  streamId, hasValue: true, value: { type: 'snapshot', header: { sessionId: 's' }, events: [{ seq: 99 }] },
+})
 
-function fixture() {
+function fixture(custom?: (message: RemoteMessage) => Promise<RemoteMessage> | undefined) {
   const publishers = new Map<string, (message: RemoteMessage) => Promise<void>>()
   const controller = new ConnectionController(
     { isTrusted: () => true } as unknown as IdentityStore,
@@ -27,6 +33,8 @@ function fixture() {
       return {
         closePeerStreams: async () => {},
         handle: async (message: RemoteMessage) => {
+          const reply = custom?.(message)
+          if (reply) return reply
           const size = message.id.startsWith('huge') ? 3 * 1024 * 1024
             : message.id === 'watch' || message.id === 'tiny' ? 1 : 160 * 1024
           return createRpcResponse(message.id, { value: { items: [{ sessionId: message.id, title: 'x'.repeat(size) }] } })
@@ -67,6 +75,86 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllEnvs()
+})
+
+it('protects native follow, delayed scrollback and Codex independently before four complete directory replies', async () => {
+  let release!: () => void
+  const phone = await fixture(message => message.id === 'older'
+    ? new Promise(resolve => { release = () => resolve(createRpcResponse(message.id, { records: [] })) })
+    : undefined).connect()
+  for (const id of ['a', 'b', 'c', 'd']) phone.push(list(id))
+  phone.push(watch())
+  phone.push(follow())
+  await vi.advanceTimersByTimeAsync(100)
+  await phone.publish(page(1))
+  await vi.advanceTimersByTimeAsync(800)
+  expect(phone.order()).toEqual(['watch', 'open-dsh', 1])
+  phone.push(list('older', 'session/page'))
+  await phone.publish(snapshot())
+  await vi.advanceTimersByTimeAsync(1_000)
+  expect(phone.order()).toEqual(['watch', 'open-dsh', 1, 99])
+  release()
+  await vi.advanceTimersByTimeAsync(200)
+  expect(phone.order()).toEqual(['watch', 'open-dsh', 1, 99, 'older', 'a', 'b', 'c', 'd'])
+})
+
+it('holds only the matching DSH transfer across read round trips and releases it on the final chunk', async () => {
+  const phone = await fixture().connect()
+  phone.push(follow())
+  phone.push(list('catalogue'))
+  await vi.advanceTimersByTimeAsync(100)
+  await phone.publish(transfer(3, 'dsh'))
+  for (let index = 0; index < 3; index++) {
+    await vi.advanceTimersByTimeAsync(650)
+    phone.push(read(index))
+  }
+  await vi.advanceTimersByTimeAsync(100)
+  expect(phone.sent.filter(message => message.type === 'rpc.response').map(message =>
+    (message.payload as { requestId: string }).requestId))
+    .toEqual(['open-dsh', 'chunk-0', 'chunk-1', 'chunk-2', 'catalogue'])
+})
+
+it('releases DSH reservations on refusal, cancellation, stream termination and missing first frames', async () => {
+  await runScenarios(['refused', 'cancelled', 'closed', 'timeout', 'transfer-error', 'abandoned'].map(name => ({
+    name, run: async () => {
+      const phone = await fixture(message => (name === 'refused' && message.id === 'open-dsh')
+        || (name === 'transfer-error' && message.id === 'chunk-0')
+        ? Promise.resolve(createRpcError(message.id, 'INVALID_MESSAGE', 'invalid')) : undefined).connect()
+      phone.push(follow())
+      phone.push(list('directory'))
+      await vi.advanceTimersByTimeAsync(100)
+      if (name !== 'refused') expect(phone.sent).toHaveLength(1)
+      if (name === 'cancelled') phone.push(createRpcRequest('harness.remote.stream.close', { streamId: 'dsh' }, 'close'))
+      if (name === 'closed') await phone.publish(createEvent('harness.remote.stream.closed', { streamId: 'dsh', reason: 'failed' }))
+      if (name === 'timeout') await vi.advanceTimersByTimeAsync(5_000)
+      if (name === 'transfer-error' || name === 'abandoned') {
+        await phone.publish(transfer(10, 'dsh'))
+        if (name === 'transfer-error') phone.push(read(0))
+        else await vi.advanceTimersByTimeAsync(900)
+      }
+      await vi.advanceTimersByTimeAsync(100)
+      expect(phone.sent.at(-1)).toMatchObject({ payload: { requestId: 'directory' } })
+      expect(phone.channel.close).not.toHaveBeenCalled()
+      expect(vi.getTimerCount()).toBe(0)
+    },
+  })))
+})
+
+it('never starves the queue head under overlapping follows, or sends queued work after disconnect', async () => {
+  const setup = fixture()
+  const phone = await setup.connect()
+  phone.push(list('bounded'))
+  for (let i = 0; i < 7; i++) {
+    phone.push(follow('dsh-' + i))
+    await vi.advanceTimersByTimeAsync(1_000)
+  }
+  expect(phone.order().at(-1)).toBe('bounded')
+  phone.push(list('stale'))
+  await vi.advanceTimersByTimeAsync(100)
+  await setup.controller.close()
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(phone.order()).not.toContain('stale')
+  expect(vi.getTimerCount()).toBe(0)
 })
 
 it('protects the static history through a slow node probe, key watch and native read', async () => {

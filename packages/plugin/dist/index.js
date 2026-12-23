@@ -76903,7 +76903,7 @@ function parseIpv6(value) {
 }
 
 // packages/plugin/src/version.ts
-var PLUGIN_VERSION = "0.6.12-go.9";
+var PLUGIN_VERSION = "0.6.12-go.10";
 
 // packages/plugin/src/server-api.ts
 var TERMINAL_CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/u;
@@ -113197,17 +113197,17 @@ function createEmptyCache() {
   };
 }
 var BackendProbeCache = class _BackendProbeCache {
-  constructor(filePath, ttlMs = DEFAULT_NEGATIVE_PROBE_TTL_MS, now = () => Date.now()) {
+  constructor(filePath, ttlMs2 = DEFAULT_NEGATIVE_PROBE_TTL_MS, now = () => Date.now()) {
     this.filePath = filePath;
-    this.ttlMs = ttlMs;
+    this.ttlMs = ttlMs2;
     this.now = now;
   }
   data = createEmptyCache();
   loaded = false;
   loadPromise;
   writeChain = Promise.resolve();
-  static inDirectory(directory, ttlMs = DEFAULT_NEGATIVE_PROBE_TTL_MS, now = () => Date.now()) {
-    return typeof directory === "string" && directory.length > 0 ? new _BackendProbeCache(join8(directory, "backend-probe-cache.json"), ttlMs, now) : new _BackendProbeCache(void 0, ttlMs, now);
+  static inDirectory(directory, ttlMs2 = DEFAULT_NEGATIVE_PROBE_TTL_MS, now = () => Date.now()) {
+    return typeof directory === "string" && directory.length > 0 ? new _BackendProbeCache(join8(directory, "backend-probe-cache.json"), ttlMs2, now) : new _BackendProbeCache(void 0, ttlMs2, now);
   }
   async load() {
     if (this.loaded) return;
@@ -114464,12 +114464,12 @@ function botQuestionItemId(sessionId, questionId) {
 function botInboxItemId(kind, itemId) {
   return truncateId(`ds-bot:inbox:${kind}:${itemId}`, 256);
 }
-function truncateText(value, maxChars) {
+function truncateText(value, maxChars2) {
   const normalized = value.replace(/\s+/g, " ").trim();
-  return normalized.length <= maxChars ? normalized : normalized.slice(0, maxChars);
+  return normalized.length <= maxChars2 ? normalized : normalized.slice(0, maxChars2);
 }
-function truncateId(value, maxChars) {
-  return value.length <= maxChars ? value : value.slice(0, maxChars);
+function truncateId(value, maxChars2) {
+  return value.length <= maxChars2 ? value : value.slice(0, maxChars2);
 }
 function itemsEquivalent(left, right) {
   return left.id === right.id && left.backend === right.backend && left.acpAdapter === right.acpAdapter && left.mode === right.mode && left.workspaceId === right.workspaceId && left.workspaceLabel === right.workspaceLabel && left.sessionId === right.sessionId && left.sessionTitle === right.sessionTitle && left.status === right.status && left.summary === right.summary && left.detachedExpiresAt === right.detachedExpiresAt;
@@ -117576,11 +117576,11 @@ var BUFFERABLE_CODEX_METHODS = /* @__PURE__ */ new Set([
   "item/fileChange/patchUpdated"
 ]);
 var CodexFrameBuffer = class {
-  constructor(logger2, maxFrames = MAX_BUFFERED_CODEX_FRAMES, maxThreads = MAX_BUFFERED_CODEX_THREADS, ttlMs = CODEX_FRAME_BUFFER_TTL_MS) {
+  constructor(logger2, maxFrames = MAX_BUFFERED_CODEX_FRAMES, maxThreads2 = MAX_BUFFERED_CODEX_THREADS, ttlMs2 = CODEX_FRAME_BUFFER_TTL_MS) {
     this.logger = logger2;
     this.maxFrames = maxFrames;
-    this.maxThreads = maxThreads;
-    this.ttlMs = ttlMs;
+    this.maxThreads = maxThreads2;
+    this.ttlMs = ttlMs2;
   }
   recentFrames = /* @__PURE__ */ new Map();
   nextBufferSeq = 1;
@@ -118022,6 +118022,138 @@ function findImageBlock(value, attachmentId) {
   }
   return void 0;
 }
+
+// packages/plugin/src/codex/visible-drafts.ts
+var maxChars = 128 * 1024;
+var ttlMs = 12e4;
+var maxThreads = 32;
+var silent = "<heartbeat>";
+function visible(item) {
+  const moderation = record5(item.moderation);
+  return moderation.moderated !== true && (moderation.display == null || record5(moderation.display).mode === "show");
+}
+var CodexDrafts = class {
+  latest = /* @__PURE__ */ new Map();
+  listeners = /* @__PURE__ */ new Map();
+  timers = /* @__PURE__ */ new Map();
+  changed(id7) {
+    if (!this.listeners.has(id7) || this.timers.has(id7)) return;
+    const timer2 = setTimeout(() => {
+      this.timers.delete(id7);
+      for (const wake of this.listeners.get(id7) ?? []) wake();
+    }, 40);
+    timer2.unref?.();
+    this.timers.set(id7, timer2);
+  }
+  accept(thread, method, raw) {
+    const params = record5(raw);
+    if (params.threadId !== thread) return;
+    const turnId = string4(params.turnId) ?? string4(record5(params.turn).id);
+    const row = this.latest.get(thread);
+    if (method === "thread/closed" || method === "thread/archived" || method === "turn/completed" && row && row.turnId === turnId || method === "turn/started" && row && row.turnId !== turnId) {
+      this.latest.delete(thread);
+      return;
+    }
+    if (!turnId) return;
+    const item = record5(params.item);
+    if (method === "item/started" && item.type === "agentMessage") {
+      const id7 = string4(item.id);
+      if (row?.turnId === turnId && row.id === id7 && visible(item)) return;
+      this.latest.delete(thread);
+      if (!id7 || !visible(item) || typeof item.text === "string" && item.text.length > maxChars) return;
+      if (this.latest.size >= maxThreads) this.latest.delete(this.latest.keys().next().value);
+      this.latest.set(thread, { turnId, id: id7, text: typeof item.text === "string" ? item.text : "", at: Date.now() });
+      this.changed(thread);
+      return;
+    }
+    if (!row || row.turnId !== turnId) return;
+    if (method === "item/completed" && item.id === row.id) {
+      this.latest.delete(thread);
+      return;
+    }
+    if (method !== "item/agentMessage/delta" || params.itemId !== row.id) return;
+    if (typeof params.delta !== "string" || !visible(params) || row.text.length + params.delta.length > maxChars || Date.now() - row.at > ttlMs) {
+      this.latest.delete(thread);
+      return;
+    }
+    row.text += params.delta;
+    row.at = Date.now();
+    this.changed(thread);
+  }
+  source(thread, turn, check2) {
+    return {
+      read: () => {
+        check2();
+        const row = this.latest.get(thread);
+        if (!row || row.turnId !== turn || Date.now() - row.at > ttlMs) return;
+        const text = row.text.trimStart();
+        if (!text || silent.startsWith(text) || text.startsWith(silent)) return;
+        return { id: row.id, text: row.text };
+      },
+      listen: (wake) => {
+        check2();
+        const set3 = this.listeners.get(thread) ?? /* @__PURE__ */ new Set();
+        set3.add(wake);
+        this.listeners.set(thread, set3);
+        return () => {
+          set3.delete(wake);
+          if (set3.size || this.listeners.get(thread) !== set3) return;
+          this.listeners.delete(thread);
+          clearTimeout(this.timers.get(thread));
+          this.timers.delete(thread);
+        };
+      }
+    };
+  }
+  clear() {
+    this.latest.clear();
+    this.listeners.clear();
+    for (const timer2 of this.timers.values()) clearTimeout(timer2);
+    this.timers.clear();
+  }
+};
+var DraftDelivery = class {
+  sent;
+  lastCanonical;
+  project(events, draft) {
+    const prev = this.sent;
+    let out = events;
+    const sealed = prev && events.some((value) => {
+      const e = record5(value);
+      return e.type === "assistant.message" && e.attemptId === prev?.id && e.turn === prev?.turn;
+    });
+    if (sealed) {
+      this.sent = void 0;
+      this.lastCanonical = prev.id;
+    }
+    if (prev && !sealed) {
+      const end = events.findIndex((value) => {
+        const e = record5(value);
+        return e.type === "turn.end" && e.turn === prev.turn;
+      });
+      if (end !== -1) {
+        out = [...events];
+        out.splice(end, 0, { type: "assistant.attempt.end", attemptId: prev.id, turn: prev.turn, outcome: "cancelled" });
+        this.sent = void 0;
+      }
+    }
+    if (!draft || !draft.text || draft.id === this.lastCanonical || events.some((value) => {
+      const e = record5(value);
+      return e.turn === draft.turn && (e.type === "turn.end" || e.type === "assistant.message" && e.attemptId === draft.id);
+    })) return out;
+    const active2 = this.sent;
+    if (active2 && (active2.id !== draft.id || active2.turn !== draft.turn || !draft.text.startsWith(active2.text))) return out;
+    const text = draft.text.slice(active2?.text.length ?? 0);
+    if (!text) return out;
+    const base = { turn: draft.turn, attemptId: draft.id };
+    this.sent = draft;
+    return [
+      ...out,
+      ...active2 ? [] : [{ type: "assistant.attempt.start", ...base, step: 1 }],
+      { type: "assistant.delta", ...base, index: 0, delta: { kind: "text", text } }
+    ];
+  }
+};
 
 // packages/plugin/src/hive/history.ts
 import { homedir as codexHistoryHome } from "node:os";
@@ -123846,6 +123978,7 @@ var CodexRemoteDomain = class {
   inboundChains = /* @__PURE__ */ new Map();
   pendingRequestThreads = /* @__PURE__ */ new Map();
   workspaceAuthority;
+  drafts = new CodexDrafts();
   historyReader;
   frameBuffer;
   approvalsAndTurns;
@@ -123999,6 +124132,9 @@ var CodexRemoteDomain = class {
       const result = goCodexThreadHistory(projected, threadId, cwd2, limit, true);
       if (activity && result.historyOnly) return goCodexThreadHistory(thread, threadId, cwd2, limit, true);
       if (activity) result.desktopActivity = activity;
+      if (process.env.DSH_GO_OWNER_WATCH === "1" && !prepareResume && limit === void 0 && !result.historyOnly && !activity && result.activeTurnId && thread.archived !== true && isRecord16(thread.status) && thread.status.type === "active") {
+        result.draft = this.drafts.source(threadId, result.activeTurnId, assertCurrent);
+      }
       if (watermark !== void 0 && !result.historyOnly) {
         const status2 = isRecord16(thread.status) ? thread.status.type : void 0;
         if (status2 === "notLoaded") this.rememberPermission(threadId, void 0);
@@ -124235,6 +124371,7 @@ var CodexRemoteDomain = class {
     this.permissionPresets.clear();
     this.lastConfirmedPresets.clear();
     this.frameBuffer.clear();
+    this.drafts.clear();
     this.workspaceAuthority.reset();
     if (this.rpcContext.workspaceAuthority !== this.workspaceAuthority) this.rpcContext.workspaceAuthority.reset();
     return this.approvalsAndTurns.resetAndCollectPending();
@@ -124485,6 +124622,7 @@ var CodexRemoteDomain = class {
       method: rawFrame.method,
       params: sanitizeCodexInboundParams(rawFrame.method, rawFrame.params)
     };
+    if (process.env.DSH_GO_OWNER_WATCH === "1") this.drafts.accept(threadId, frame.method, frame.params);
     const subscribers = [...this.peers.values()].filter((peer) => peer.hasThreadSubscription(threadId));
     if (subscribers.length === 0) {
       this.frameBuffer.bufferFrame(threadId, frame, receivedAt);
@@ -137879,16 +138017,16 @@ var openParams = scope2.extend({ name: external_exports.string().min(1), totalBy
 var chunkParams = scope2.extend({ offset: external_exports.number().int().min(0), data: external_exports.string().min(1).max(Math.ceil(WORKSPACE_UPLOAD_CHUNK / 3) * 4) }).strict();
 var binaryChunkParams = scope2.extend({ offset: external_exports.number().int().min(0), data: external_exports.instanceof(Uint8Array).refine((data2) => data2.byteLength > 0 && data2.byteLength <= BINARY_UPLOAD_CHUNK_BYTES) }).strict();
 var WorkspaceUploadHost = class {
-  constructor(resolveRoot, ttlMs = 12e4, transportMode = () => void 0, now = Date.now, budget = new WorkspaceUploadBudget(), memberRelayUpload = () => false) {
+  constructor(resolveRoot, ttlMs2 = 12e4, transportMode = () => void 0, now = Date.now, budget = new WorkspaceUploadBudget(), memberRelayUpload = () => false) {
     this.resolveRoot = resolveRoot;
-    this.ttlMs = ttlMs;
+    this.ttlMs = ttlMs2;
     this.transportMode = transportMode;
     this.now = now;
     this.budget = budget;
     this.memberRelayUpload = memberRelayUpload;
     this.timer = setInterval(() => {
       void this.serialize(() => this.expire()).catch(() => void 0);
-    }, Math.min(ttlMs, 3e4));
+    }, Math.min(ttlMs2, 3e4));
     this.timer.unref();
   }
   uploads = /* @__PURE__ */ new Map();
@@ -138160,6 +138298,7 @@ var RelayCatalogues = class {
     this.channel = channel;
   }
   pending = [];
+  sessionReads = /* @__PURE__ */ new Set();
   bytes = 0;
   timer;
   sending = false;
@@ -138195,9 +138334,70 @@ var RelayCatalogues = class {
     this.chatUntil = performance.now() + 5e3;
     this.schedule();
   }
+  // DSH starts its pump before stream.open returns. Reserve time before
+  // dispatch, independently of the Codex watch and its transfer cursor.
+  beginSessionRead(message) {
+    if (this.channel.mode !== "Relay" || message.type !== "rpc.request" || !isRecord30(message.payload)) return;
+    const { method, params } = message.payload;
+    if (!isRecord30(params)) return;
+    const now = performance.now();
+    this.expireReads(now);
+    if (method === "harness.remote.transfer.read" || method === "harness.remote.transfer.close") {
+      for (const read2 of this.sessionReads) {
+        if (!read2.transfer || read2.transfer.id !== params.transferId) continue;
+        const last = method === "harness.remote.transfer.close" || params.index === read2.transfer.chunks - 1;
+        read2.until = now + 5e3;
+        this.schedule();
+        return (ok4) => this.finishRead(read2, ok4 && !last);
+      }
+      return;
+    }
+    const follow = method === "harness.remote.stream.open" && params.endpoint === "session/follow";
+    const close = method === "harness.remote.stream.close";
+    if (follow || close) {
+      if (typeof params.streamId !== "string" || !params.streamId || params.streamId.length > 128) return;
+      for (const read2 of this.sessionReads) {
+        if (read2.streamId === params.streamId) return close ? (ok4) => {
+          if (ok4) this.finishRead(read2);
+        } : void 0;
+      }
+      if (close) return;
+    } else if (method !== "harness.remote.call" || params.endpoint !== "session/page") return;
+    if (this.sessionReads.size >= 8) return;
+    const read = { until: now + 5e3 };
+    if (follow && typeof params.streamId === "string") read.streamId = params.streamId;
+    this.sessionReads.add(read);
+    this.schedule();
+    return (ok4) => {
+      if (!ok4 || !follow) this.finishRead(read);
+    };
+  }
+  expireReads(now) {
+    for (const read of this.sessionReads) if (read.until <= now) this.sessionReads.delete(read);
+  }
+  finishRead(read, more = false) {
+    if (more) read.until = performance.now() + 850;
+    else this.sessionReads.delete(read);
+    this.schedule();
+  }
   beginFrame(message) {
-    if (message.type !== "event" || !isRecord30(message.payload) || message.payload.event !== "harness.remote.frame" || !isRecord30(message.payload.data)) return;
+    if (message.type !== "event" || !isRecord30(message.payload) || !isRecord30(message.payload.data)) return;
     const { streamId, value, transfer } = message.payload.data;
+    if (typeof streamId === "string" && this.sessionReads.size) {
+      this.expireReads(performance.now());
+      for (const read of this.sessionReads) {
+        if (streamId !== read.streamId) continue;
+        if (message.payload.event === "harness.remote.stream.closed") return () => this.finishRead(read);
+        if (message.payload.event !== "harness.remote.frame" || read.transfer) return;
+        if (isRecord30(value) && value.type === "snapshot") return () => this.finishRead(read);
+        if (isRecord30(transfer) && transfer.kind === "chunked" && typeof transfer.transferId === "string" && typeof transfer.totalChunks === "number") {
+          read.transfer = { id: transfer.transferId, chunks: transfer.totalChunks };
+          return () => this.finishRead(read, true);
+        }
+        return;
+      }
+    }
+    if (message.payload.event !== "harness.remote.frame") return;
     if (this.chatStream && streamId !== this.chatStream) return;
     if (isRecord30(value) && Array.isArray(value.events) && (value.op === "events" || typeof value.feed === "string")) {
       return this.beginPage();
@@ -138234,6 +138434,7 @@ var RelayCatalogues = class {
   }
   close() {
     clearTimeout(this.timer);
+    this.sessionReads.clear();
     for (const item of this.pending.splice(0)) item.ready();
     this.bytes = 0;
   }
@@ -138245,9 +138446,16 @@ var RelayCatalogues = class {
     const head = this.pending[0];
     if (!head || this.sending) return;
     clearTimeout(this.timer);
-    const deadline = this.headSince + (this.chatTransfer ? 12e3 : this.awaitingSnapshot ? 7e3 : 1200);
+    this.expireReads(performance.now());
+    let until = this.chatUntil;
+    let transfer = !!this.chatTransfer;
+    for (const read of this.sessionReads) {
+      until = Math.max(until, read.until);
+      transfer ||= !!read.transfer;
+    }
+    const deadline = this.headSince + (transfer ? 12e3 : this.awaitingSnapshot || this.sessionReads.size ? 7e3 : 1200);
     const grace = head.bytes >= 512 * 1024 ? 160 : 32;
-    const due = this.pages ? deadline : Math.min(deadline, Math.max(this.chatUntil, this.headSince + grace));
+    const due = this.pages ? deadline : Math.min(deadline, Math.max(until, this.headSince + grace));
     const delay2 = due - performance.now();
     if (this.channel.mode === "Relay" && delay2 > 0) {
       this.timer = setTimeout(() => this.schedule(), Math.ceil(delay2));
@@ -138387,6 +138595,8 @@ var ConnectionController = class {
   }
   async handle(connection, message) {
     if (!this.isActive(connection)) return;
+    const finishRead = connection.catalogues?.beginSessionRead(message);
+    let replied = false;
     try {
       const response = await connection.router.handle(message);
       if (!this.isActive(connection)) return;
@@ -138409,6 +138619,7 @@ var ConnectionController = class {
         const finish = queue?.active && response.type === "rpc.response" ? queue.beginTransferReply(message) : void 0;
         try {
           await this.deliverToChannel(connection.channel, response, encodedResponse, message);
+          replied = response.type === "rpc.response";
         } finally {
           finish?.();
         }
@@ -138435,6 +138646,8 @@ var ConnectionController = class {
         reason: diagnosticReason(error62)
       });
       await this.disconnect(connection);
+    } finally {
+      finishRead?.(replied);
     }
   }
   async sendTo(connectionId, channel, message, encoded) {
@@ -141596,6 +141809,7 @@ function readArchivedSessionIdsSafe(reader) {
     return void 0;
   }
 }
+var goProjections = /* @__PURE__ */ new WeakMap();
 var SESSION_PROJECTION_WHITELIST = /* @__PURE__ */ new Set([
   "permissions",
   "remoteStatusKnown",
@@ -141844,7 +142058,9 @@ function compactGoListHints(values) {
   return hints;
 }
 function goRelaySessionList(result) {
-  return transformSessionListResult(result, (rows) => rows.map((row) => {
+  const entry2 = goProjections.get(result);
+  if (entry2?.relay) return entry2.relay;
+  const relay = transformSessionListResult(result, (rows) => rows.map((row) => {
     if (!isRecord31(row) || !isRecord31(row.projections) || !isRecord31(row.projections.values)) return row;
     const values = { ...row.projections.values };
     for (const key of ["sessionStats", "tokenUsage", "contextPressure", "contextBreakdown"]) delete values[key];
@@ -141861,6 +142077,8 @@ function goRelaySessionList(result) {
     }
     return { ...row, projections: { ...row.projections, values } };
   }));
+  if (entry2) entry2.relay = relay;
+  return relay;
 }
 function transformSessionListResult(result, transform2) {
   if (!result || !result.ok) return result;
@@ -142131,6 +142349,9 @@ var HostSessionListCache = class {
       result,
       returnedCount: countSessionListRows(result)
     };
+    if (process.env.DSH_GO_OWNER_WATCH === "1" && result.ok && result !== outcome.sanitizedResult) {
+      goProjections.set(result, entry2);
+    }
     if (outcome.projections.size >= 8) {
       outcome.projections.clear();
     }
@@ -144772,6 +144993,15 @@ var HiveFeeds = class {
     }
     return false;
   }
+  // An ephemeral text update wakes only private readers. No draft bytes,
+  // cursor or even activity ticks enter the regular Hive replay buffer.
+  wakeOwner(name2) {
+    for (const reader of this.owners) {
+      if (reader.name !== name2) continue;
+      reader.dirty = true;
+      reader.wake?.();
+    }
+  }
   // Only the authenticated private watch may supply the resolved session feed.
   // No node, public route, or frames request can register an owner reader.
   async *ownerEvents(name2, signal) {
@@ -144798,7 +145028,7 @@ var HiveFeeds = class {
           yield { events: [], reset: !!feed, closed: !feed };
           return;
         }
-        if (!first2 && sent === feed.head) {
+        if (!first2 && sent === feed.head && !reader.dirty) {
           await new Promise((resolve13) => {
             reader.wake = () => {
               reader.wake = void 0;
@@ -144807,6 +145037,7 @@ var HiveFeeds = class {
           });
           continue;
         }
+        reader.dirty = false;
         epoch = feed.epoch;
         const events = [];
         let bytes = 0;
@@ -145829,6 +146060,12 @@ var CodexObservers = class {
   has(key) {
     return this.rows.has(key);
   }
+  draft(key) {
+    const row = this.rows.get(key);
+    if (!row?.active || row.promoting || row.readOnly || !row.turn || !row.draft) return;
+    const prefix = row.draft.read();
+    if (prefix) return { ...prefix, turn: row.turn };
+  }
   earlier(key) {
     return this.rows.get(key)?.earlier ?? [];
   }
@@ -145908,6 +146145,11 @@ var CodexObservers = class {
     const changed = !appended || appended.length > 0 || history2.activeTurnId !== row.active || history2.title !== row.title;
     row.active = history2.activeTurnId;
     row.desktopActivity = history2.desktopActivity;
+    row.unlisten?.();
+    row.turn = history2.turn;
+    row.draft = !row.readOnly && source !== "commit" && row.active ? history2.draft : void 0;
+    row.unlisten = row.draft?.listen(() => this.feeds.wakeOwner(row.feed));
+    if (row.draft) this.feeds.wakeOwner(row.feed);
     row.title = history2.title;
     if (changed) {
       row.lastState = Date.now();
@@ -146061,6 +146303,7 @@ var CodexObservers = class {
     const row = this.rows.get(key);
     if (row) {
       this.rows.delete(key);
+      row.unlisten?.();
       clearTimeout(row.timer);
       this.feeds.remove(row.feed);
     }
@@ -146627,6 +146870,7 @@ var HiveHost = class {
     let first2 = true;
     let title = string4(view2.title);
     let turnState;
+    const drafts = !session2 && key.startsWith("codex/") ? new DraftDelivery() : void 0;
     for await (const change of this.feeds.ownerEvents(view2.feed, signal)) {
       if (signal.aborted || change.reset) return;
       if (change.closed) {
@@ -146639,7 +146883,8 @@ var HiveHost = class {
       const snapshot2 = first2;
       const nextTitle = string4(current.title);
       const nextState = JSON.stringify([current.instanceId, current.activeTurn, current.status]);
-      if (!snapshot2 && !change.events.length && title === nextTitle && nextState === turnState) continue;
+      const delivered = drafts ? drafts.project(change.events, this.observers.draft(key)) : change.events;
+      if (!snapshot2 && !delivered.length && title === nextTitle && nextState === turnState) continue;
       const stateChanged = nextState !== turnState;
       turnState = nextState;
       if (!first2 && nextTitle && nextTitle !== title) {
@@ -146655,7 +146900,7 @@ var HiveHost = class {
       let pages = 0;
       const relay = mode2?.() === "Relay";
       const budget = snapshot2 ? transferFrames ? (relay ? 8 : 16) * 1024 * 1024 : MAX_SECURE_MESSAGE_BYTES - 256 * 1024 : (relay ? 12 : 48) * 1024;
-      const tail = !session2 && stateChanged && current.status === "running" ? [...change.events, { type: "session.status", status: "running" }] : change.events;
+      const tail = !session2 && stateChanged && current.status === "running" ? [...delivered, { type: "session.status", status: "running" }] : delivered;
       for (const events of ownerPages(prefix, tail, budget)) {
         pages++;
         if (signal.aborted) return;
@@ -148465,11 +148710,11 @@ function installRemoteDiscoveryTools(ctx, resolve13) {
     const remaining = [...catalog, ...remoteSessionTools(resolve13)];
     toolContext.effect(() => tools.register(discovery));
     if (typeof tools.include === "function") {
-      const visible = (scope3) => scope3 === void 0 || active2.has(scope3);
+      const visible2 = (scope3) => scope3 === void 0 || active2.has(scope3);
       const byName = new Map(remaining.map((tool) => [tool.name, tool]));
       toolContext.effect(() => tools.include({
-        get: (name2, scope3) => visible(scope3) ? byName.get(name2) : void 0,
-        getAll: (scope3) => visible(scope3) ? remaining : []
+        get: (name2, scope3) => visible2(scope3) ? byName.get(name2) : void 0,
+        getAll: (scope3) => visible2(scope3) ? remaining : []
       }));
     } else if (typeof tools.resolve === "function") {
       const when = ({ agent }) => active2.has(agent);
