@@ -1,6 +1,6 @@
 # Desktop fork for stock DSH Go
 
-This branch keeps the existing plugin ID, paired Host, and wire protocol. Install only one copy. The native DSH drawer remains in Go. The extra DSH entry is omitted from automatic agent discovery, while explicit DSH and room requests are still supported.
+This branch keeps the existing plugin ID, paired Host, and wire protocol. Install only one copy. The native DSH drawer remains in Go. The extra DSH entry is omitted from automatic agent discovery, while explicit DSH requests remain supported.
 
 ## Build the opt-in desktop package
 
@@ -14,14 +14,17 @@ pnpm --filter './packages/**' -r --workspace-concurrency=1 run build
 
 The script creates a content-addressed tarball under `local-releases` and restores the ordinary bundle. Keep the installed tarball on disk. Quit Harness normally and use `dsh plugin --profile desktop add file:<absolute-path-to-tarball>`. Start Harness and verify the Remote button, paired device and Codex agent. Updating from the npm registry replaces the fork. To return to upstream, install the desired upstream package by name and version using the same profile. Do not erase pairing data or install an additional Host alongside this package.
 
-Only the explicitly built local variant turns on both projectless Codex history and read-only archived previews at build time. Ordinary builds retain the original runtime flags. A thread appearing in history does not enable arbitrary workspace access. Home-directory legacy entries and archives stay read-only.
+The explicitly built local variant enables projectless Codex history, read-only archived previews and the DSH_GO_OWNER_WATCH adapter. Ordinary builds retain the original runtime flags. A thread appearing in history does not enable arbitrary workspace access. Home-directory legacy entries and archives stay read-only.
 
 ## Recovery behavior
 
-- An authenticated direct attach reads the current authorized conversation. A stale transcript is replaced through the existing Go feed. Opening a conversation never resumes a writer. Submitting a message rechecks identity, working directory and the active turn before switching to the normal writer.
-- Project user and assistant text before applying the bounds of 1,000 events and 768 KiB. Tool output, internal reasoning, attachments and complete silent automation replies do not consume this budget. Stock Go does not fetch earlier pages automatically.
-- Only subscribed chats poll the desktop. The observer follows persisted changes and pauses behind a slow reader. Live phone-initiated turns retain the existing delta stream. Other desktop processes do not expose every token to this connection.
-- A stuck Codex acknowledgement ends the watch after 45 seconds so a cooperating client can subscribe again. Relay setup runs off the control queue. Terminal RTC failures close the transport. A transient disconnect alone does not tear it down.
+- The desktop build negotiates the stock per-session watch over the paired RPC. An unmarked node probe receives a response without a node ID. The phone then watches a session key directly, including when reconnecting without a fresh probe. The ordinary build keeps the original link protocol.
+- Some Go releases use the same unmarked probe for the Hive room browser. Those releases may show no rooms on this Host. Explicit Hive-only links keep their restrictions. No linked neighbour gains a private feed from a new node ID.
+- Opening a Codex transcript only observes it. Sending a message rechecks the thread, working directory and active turn before switching to a writer. Read-only rules still apply.
+- Read authorized native pages to exhaustion and reject repeated cursors. The preview retains its existing limit. A private watch receives the earlier user and assistant text too, followed by live events. Tool output, internal reasoning, attachment binaries and complete silent automation replies are excluded. The desktop sends pages in chronological order since Go cannot fetch older pages on scroll.
+- Target 12 KiB per page on Relay and 48 KiB elsewhere. A larger event can travel alone. The initial scan, retained transcript and Android rendering still need time and memory proportional to history length. Reconnecting can require another full replay. Go controls its own offline cache.
+- Only watched chats poll for persisted desktop replies. Phone-initiated turns keep their existing delta stream. A corrected history that cannot be appended ends the watch so Go can reattach. A server-side send log does not confirm phone rendering.
+- On Relay the desktop trims usage statistics from the session catalogue for connected clients. Per-session detail calls remain intact. A continuously blocked socket gives up after five seconds without progress or nine seconds waiting for capacity, before the usual Go stream-open timeout. The phone controls route selection and reattachment.
 - Per-device, per-thread submission IDs survive transport reconnects for 30 minutes in Host memory. A confirmed native turn restores the corresponding prompt ID after a missing echo. Ambiguous submissions are never automatically resent. A Host process restart clears this ledger.
 
 ## Device checks
