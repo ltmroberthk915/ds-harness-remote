@@ -82,6 +82,13 @@ export class CodexPeerBridge {
     return this.callDomain(input, true)
   }
 
+  async readHiveHistory(threadId: string, cwd?: string, limit?: number, prepareResume = false) {
+    this.requireOpen()
+    const history = await this.domain.readHiveHistory(this.context.connectionId, this, threadId, cwd, limit, prepareResume)
+    this.requireOpen()
+    return history
+  }
+
   private async callDomain(input: unknown, logFailure: boolean): Promise<unknown> {
     this.requireOpen()
     try {

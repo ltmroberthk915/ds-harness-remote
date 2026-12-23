@@ -4,7 +4,7 @@ import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, mkdir, readFile, realpath, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import {
   CODEX_APP_TRANSFER_CHUNK_BYTES,
   createEvent,
@@ -129,7 +129,7 @@ describe('CodexRemoteDomain', () => {
   })
 
   it('limits project management to listed project IDs and name-only updates', async () => {
-    const app = new FakeAppServer('/example')
+    const app = new FakeAppServer(join(tmpdir(), 'example'))
     const domain = new CodexRemoteDomain({ enabled: true, binary: 'codex' }, logger(), () => app)
     await domain.start()
     try {
@@ -254,7 +254,7 @@ describe('CodexRemoteDomain', () => {
             const child = join(root, 'new-workspace')
             await mkdir(child)
             const link = join(root, 'outside-link')
-            await symlink(outside, link, 'dir')
+            await symlink(outside, link, process.platform === 'win32' ? 'junction' : 'dir')
             const app = new FakeAppServer(root, outside)
             const domain = new CodexRemoteDomain({ enabled: true, binary: 'codex' }, logger(), () => app)
             await domain.start()
@@ -308,7 +308,7 @@ describe('CodexRemoteDomain', () => {
             const { base, root } = await directories()
             const canonicalRoot = await realpath(root)
             const link = join(base, 'selected-project-link')
-            await symlink(root, link, 'dir')
+            await symlink(root, link, process.platform === 'win32' ? 'junction' : 'dir')
             const app = new FakeAppServer(root)
             const domain = new CodexRemoteDomain({ enabled: true, binary: 'codex' }, logger(), () => app)
             await domain.start()
@@ -390,7 +390,7 @@ describe('CodexRemoteDomain', () => {
             const outsideLink = join(root, 'outside-link')
             await mkdir(child)
             await mkdir(hidden)
-            await symlink(outside, outsideLink, 'dir')
+            await symlink(outside, outsideLink, process.platform === 'win32' ? 'junction' : 'dir')
             const app = new FakeAppServer(root, outside)
             const domain = new CodexRemoteDomain({ enabled: true, binary: 'codex' }, logger(), () => app)
             await domain.start()
@@ -406,7 +406,7 @@ describe('CodexRemoteDomain', () => {
               crumbs: [{ name: 'allowed', path: root, hidden: false }],
               entries: expect.arrayContaining([
                 { name: 'child', path: child, hidden: false },
-                { name: '.hidden', path: hidden, hidden: true },
+                { name: '.hidden', path: hidden, hidden: process.platform !== 'win32' },
               ]),
               truncated: false,
             })
@@ -1285,7 +1285,7 @@ describe('CodexRemoteDomain', () => {
         excludeSlashTmp: false,
       },
     })
-    expect(isRecord(enforcedTurn) && typeof enforcedTurn.cwd === 'string' && enforcedTurn.cwd.endsWith('/allowed')).toBe(true)
+    expect(isRecord(enforcedTurn) && typeof enforcedTurn.cwd === 'string' && enforcedTurn.cwd.endsWith(sep + 'allowed')).toBe(true)
     expect(isRecord(enforcedTurn) && isRecord(enforcedTurn.sandboxPolicy)
       ? enforcedTurn.sandboxPolicy.writableRoots
       : undefined).toEqual(isRecord(enforcedTurn) ? [enforcedTurn.cwd] : undefined)

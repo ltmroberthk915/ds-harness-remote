@@ -32,6 +32,7 @@ import { setBoundedLru } from '../attention-tracker/helpers.js'
 import { codexBinaryCandidates, codexBinaryCandidatesAsync } from './binary-discovery.js'
 import { CodexFrameBuffer, MAX_BUFFERED_CODEX_FRAMES } from './frame-buffer.js'
 import { CodexHistoryReader } from './history-reader.js'
+import { goCodexThreadHistory, type GoCodexHistory } from '../hive/history.js'
 import { codexThreadGoal, parseCodexCall, threadIdFromParams } from './method-policy.js'
 import { CodexPeerBridge, type PublishCodexFrame } from './peer-bridge.js'
 import { codexPermissionPresetFromResponse } from './permissions.js'
@@ -287,6 +288,38 @@ export class CodexRemoteDomain {
       }
     }
     return threadId === undefined ? action() : this.threadLifecycle.use(threadId, action)
+  }
+
+  /** Internal Go reader. Do not apply native tool/image pagination to a text-only feed. */
+  async readHiveHistory(
+    connectionId: string, peer: CodexPeerBridge, threadId: string, cwd?: string, limit?: number, prepareResume = false,
+  ): Promise<GoCodexHistory> {
+    if (this.peers.get(connectionId) !== peer) {
+      throw new RpcError('CODEX_CONNECTION_CLOSED', 'The Codex connection is closed.')
+    }
+    parseCodexCall('dsh/sessionHistory', { threadId })
+    const assertCurrent = this.captureCallScope(connectionId)
+    const history = await this.useThread(threadId, async () => {
+      assertCurrent()
+      const watermark = prepareResume ? this.frameBuffer.currentSeq() : undefined
+      const thread = await this.historyReader.readThreadForHistory(connectionId, threadId, assertCurrent)
+      assertCurrent()
+      const result = goCodexThreadHistory(thread, threadId, cwd, limit)
+      if (watermark !== undefined && !result.historyOnly) {
+        // Only a writer preparing its own stream may retire already persisted
+        // frames. An observer must not consume another connection's replay.
+        const status = isRecord(thread.status) ? thread.status.type : undefined
+        if (status === 'notLoaded') this.rememberPermission(threadId, undefined)
+        const owner = this.approvalsAndTurns.getTurnOwner(threadId)
+        const unpersisted = (status === 'active' || owner) && !result.activeTurnId
+        if (!unpersisted) this.frameBuffer.pruneAgainstHistory(threadId, thread, watermark)
+      }
+      return result
+    })
+    assertCurrent()
+    // An accepted turn can precede its first persisted item in the App Server.
+    history.activeTurnId ??= this.approvalsAndTurns.getTurnOwner(threadId)?.turnId
+    return history
   }
 
   useThread<T>(threadId: string, action: () => Promise<T>): Promise<T> {

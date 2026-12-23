@@ -1,0 +1,233 @@
+import { record, string } from '../virtual-harness-core.js'
+import { HiveFeeds, hiveId } from './feed.js'
+import type { goCodexHistory } from './history.js'
+
+type History = ReturnType<typeof goCodexHistory>
+type Reader = (id: string, cwd?: string) => Promise<History>
+type Revision = (id: string) => Promise<unknown>
+
+export const archivedCodexPrefix = 'archived:'
+const maxObservers = 8
+const lingerMs = 45_000
+const safetyReadMs = 30_000
+
+// Nothing in a follow request may claim a writer, restore permissions or create
+// an App Server thread. An observer is scoped to this authenticated Hive only.
+interface Observer {
+  key: string
+  id: string
+  feed: string
+  instanceId: string
+  cwd: string
+  readOnly: boolean
+  archived: boolean
+  signature: string[]
+  active?: string
+  lastState: number
+  revision?: number
+  lastRead: number
+  lastReader: number
+  quiet: number
+  errors: number
+  promoting: boolean
+  refreshPending?: boolean
+  timer?: ReturnType<typeof setTimeout>
+  pending?: Promise<void>
+}
+
+function view(row: Observer) {
+  // A desktop-owned turn has no interrupt/approval target on this connection.
+  return { key: row.key, backendId: 'codex', sessionId: row.id, cwd: row.cwd,
+    instanceId: row.instanceId, feed: row.feed, status: row.active ? 'running' : 'idle',
+    capabilities: {}, activeTurn: null }
+}
+
+export class CodexObservers {
+  private readonly rows = new Map<string, Observer>()
+  private readonly attaching = new Map<string, Promise<ReturnType<typeof view>>>()
+  private closed = false
+
+  constructor(private readonly feeds: HiveFeeds, private readonly read: Reader, private readonly revision: Revision) {}
+
+  has(key: string) { return this.rows.has(key) }
+
+  attach(key: string) {
+    const pending = this.attaching.get(key)
+    if (pending) return pending
+    const work = this.open(key).finally(() => this.attaching.delete(key))
+    this.attaching.set(key, work)
+    return work
+  }
+
+  private async open(key: string) {
+    const id = key.slice('codex/'.length)
+    if (this.closed || !key.startsWith('codex/') || !id || id.includes('/')) throw new Error('invalid-thread')
+    let row = this.rows.get(key)
+    if (row?.promoting) throw new Error('busy')
+    if (!row && this.rows.size + this.attaching.size >= maxObservers) {
+      const unused = [...this.rows.values()].filter(item =>
+        !item.promoting && !this.attaching.has(item.key) && !this.feeds.watched(item.feed))
+        .sort((a, b) => a.lastReader - b.lastReader)[0]
+      if (!unused) throw new Error('observer-limit')
+      this.drop(unused.key)
+    }
+    if (row) {
+      clearTimeout(row.timer)
+      await row.pending
+      if (this.rows.get(key) !== row) throw new Error('stale-observer')
+    }
+    try {
+      // A reattach is an explicit refresh, even when the phone has a cached
+      // transcript. Never serve another device's copy or reuse a stale grant.
+      const history = await this.read(id, row?.cwd)
+      if (this.closed || (row && this.rows.get(key) !== row)) throw new Error('closed')
+      const cwd = history.cwd || '~'
+      const archived = id.startsWith(archivedCodexPrefix)
+      if (!row) {
+        const instanceId = 'codex/' + hiveId()
+        row = { id, key, cwd, archived, readOnly: archived || !!history.historyOnly || cwd === '~',
+          feed: this.feeds.id + '/s/' + instanceId, instanceId, signature: [], lastState: 0, lastRead: 0,
+          lastReader: Date.now(), quiet: 0, errors: 0, promoting: false }
+        this.rows.set(key, row)
+      }
+      row.lastReader = Date.now()
+      this.apply(row, history, 'attach')
+      row.errors = row.quiet = 0
+      this.schedule(row, 1500)
+      return view(row)
+    } catch (error) {
+      if (row) this.drop(row.key)
+      throw error
+    }
+  }
+
+  private apply(row: Observer, history: History, source: 'attach' | 'poll' | 'commit') {
+    if ((history.cwd || '~') !== row.cwd || (history.historyOnly && !row.readOnly)) throw new Error('scope-changed')
+    // A reader may have opened while the authorised read was awaiting I/O.
+    // Re-read once it catches up, even if the thread timestamp did not change.
+    if (source !== 'commit' && !this.feeds.drained(row.feed, { reattach: source === 'attach' })) {
+      row.refreshPending = true
+      return false
+    }
+    row.refreshPending = false
+    const events = history.events
+    const signature = events.map(event => JSON.stringify(event))
+    const prefix = row.lastRead > 0 && row.signature.length <= signature.length
+      && row.signature.every((value, i) => value === signature[i])
+    const changed = !prefix || row.signature.length !== signature.length || history.activeTurnId !== row.active
+    row.active = history.activeTurnId
+    if (changed) {
+      row.lastState = Date.now()
+      const state = { type: 'host.state', ...view(row) }
+      if (prefix) {
+        for (const event of events.slice(row.signature.length)) this.feeds.append(row.feed, event)
+        this.feeds.append(row.feed, state, 'state')
+      } else this.feeds.replace(row.feed, events, state)
+      row.quiet = 0
+    }
+    row.revision = history.revision ?? row.revision
+    row.signature = signature
+    row.lastRead = Date.now()
+    return changed
+  }
+
+  private schedule(row: Observer, ms: number) {
+    clearTimeout(row.timer)
+    if (this.closed || this.rows.get(row.key) !== row || row.promoting) return
+    row.timer = setTimeout(() => {
+      if (this.attaching.has(row.key)) return
+      row.pending = this.poll(row).finally(() => { row.pending = undefined })
+    }, ms)
+    row.timer.unref?.()
+  }
+
+  private async poll(row: Observer) {
+    const current = () => !this.closed && this.rows.get(row.key) === row && !row.promoting
+    if (!current()) return
+    if (!this.feeds.watched(row.feed)) {
+      if (Date.now() - row.lastReader >= lingerMs) this.drop(row.key)
+      else this.schedule(row, 4000)
+      return
+    }
+    row.lastReader = Date.now()
+    // Do not race a slow replay with polling, heartbeats or epoch changes.
+    if (!this.feeds.drained(row.feed)) { this.schedule(row, 1000); return }
+    // A coalescible state event exercises the conversation feed on idle
+    // links. It carries no transcript, commands or synthetic turns.
+    if (!row.refreshPending && row.lastReader - row.lastState >= 20_000) {
+      this.feeds.append(row.feed, { type: 'host.state', ...view(row) }, 'state')
+      row.lastState = row.lastReader
+      this.schedule(row, 1000)
+      return
+    }
+    // Archived/home entries cannot be resumed. Do not probe them via thread/read.
+    if (row.readOnly && !row.refreshPending) { this.schedule(row, 5000); return }
+    try {
+      if (row.refreshPending) {
+        const history = await this.read(row.id, row.cwd)
+        if (!current()) return
+        this.apply(row, history, 'poll')
+        row.errors = 0
+        this.schedule(row, 1500)
+        return
+      }
+      const info = record(record(await this.revision(row.id)).thread)
+      if (!current()) return
+      if (info.id !== row.id || info.cwd !== row.cwd) { this.drop(row.key); return }
+      const stamp = typeof info.updatedAt === 'number' ? info.updatedAt : undefined
+      const writing = record(info.status).type === 'active' || !!row.active
+      const full = writing || stamp === undefined || stamp !== row.revision || Date.now() - row.lastRead >= safetyReadMs
+      let changed = false
+      if (full) {
+        const history = await this.read(row.id, row.cwd)
+        if (!current()) return
+        changed = this.apply(row, history, 'poll')
+        if (row.refreshPending) { this.schedule(row, 1000); return }
+        row.revision = history.revision ?? stamp
+      }
+      row.errors = 0
+      if (!changed) row.quiet++
+      this.schedule(row, writing || changed ? 1500 : row.quiet < 4 ? 2500 : 6000)
+    } catch (error) {
+      if (!current()) return
+      const code = string(record(error).code)
+      if (code === 'CODEX_THREAD_NOT_ALLOWED' || code === 'CODEX_PATH_NOT_ALLOWED' ||
+        code === 'CODEX_AUTH_REQUIRED' || code === 'CODEX_CONNECTION_CLOSED' || code === 'CODEX_CLOSED' || ++row.errors >= 4) {
+        this.drop(row.key)
+      } else this.schedule(row, 1000 * 2 ** row.errors)
+    }
+  }
+
+  // Only called as a result of an explicit user submit. Pause polling until the
+  // normal writer has revalidated the thread and its working directory.
+  claim(key: string) {
+    const row = this.rows.get(key)
+    if (!row || row.promoting || row.readOnly || row.active || this.attaching.has(key)) return
+    row.promoting = true
+    clearTimeout(row.timer)
+    return {
+      sessionId: row.id, cwd: row.cwd, feed: row.feed,
+      current: () => !this.closed && this.rows.get(key) === row && row.promoting,
+      commit: (history: History) => {
+        if (this.closed || this.rows.get(key) !== row || !row.promoting) throw new Error('stale-observer')
+        this.apply(row, history, 'commit')
+        this.rows.delete(key)
+      },
+      release: () => { row.promoting = false; this.schedule(row, 1500) },
+    }
+  }
+
+  drop(key: string) {
+    const row = this.rows.get(key)
+    if (row) {
+      this.rows.delete(key)
+      clearTimeout(row.timer)
+      this.feeds.remove(row.feed)
+    }
+  }
+
+  close() {
+    this.closed = true
+    for (const key of this.rows.keys()) this.drop(key)
+  }
+}

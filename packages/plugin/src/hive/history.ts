@@ -1,14 +1,122 @@
+import { homedir as codexHistoryHome } from 'node:os'
 import { normalizeNativeEventEntry } from '../acp/virtual-history.js'
+import { normalizeTime } from '../codex/virtual-values.js'
+import { normalizeCodexPathForCompare } from '../codex/workspace-authority.js'
 import { isCodexNativeHistoryPage, type NativeEvent } from '../codex/virtual-history.js'
 import { array, record, string, type JsonRecord } from '../virtual-harness-core.js'
 
-// Both preview and the initial live feed use the same authorized history page.
+export interface GoCodexHistory {
+  events: JsonRecord[]
+  hasEarlier: boolean
+  cwd?: string
+  turn: number
+  seq: number
+  activeTurnId?: string
+  historyOnly?: boolean
+  revision?: number
+  // Internal index only. Never add native turn identifiers to the Go wire events.
+  promptTurns?: ReadonlyMap<number, string>
+}
+
+// Native-page fallback for peers that lack the dedicated text projection.
 // Only project visible conversation text. Never replay tools or approvals.
-export function goCodexHistory(page: unknown, threadId: string, cwd?: string) {
+export function goCodexHistory(page: unknown, threadId: string, cwd?: string): GoCodexHistory {
   if (!isCodexNativeHistoryPage(page, 'codex:' + threadId) ||
     (cwd && cwd !== '~' && page.header.cwd !== cwd)) throw new Error('history-mismatch')
   return { ...projectText(page.records, page.hasMore), cwd: page.header.cwd,
     turn: page.nextTurn, seq: page.cursor + 1, activeTurnId: page.activeTurnId }
+}
+
+// Only a complete automation control response is non-chat text. Prompts,
+// quoted examples, code fences and ordinary replies containing it are retained.
+const silentHeartbeat = /^\s*<heartbeat>\s*<automation_id>[a-fA-F0-9]{8}-(?:[a-fA-F0-9]{4}-){3}[a-fA-F0-9]{12}<\/automation_id>\s*<decision>DONT_NOTIFY<\/decision>\s*<message>[^<]*<\/message>\s*<\/heartbeat>\s*$/u
+
+function visibleText(item: JsonRecord): string {
+  if (item.type === 'agentMessage') {
+    const moderation = record(item.moderation)
+    const display = record(moderation.display)
+    if (moderation.moderated === true || moderation.display != null && display.mode !== 'show') return ''
+  }
+  if (typeof item.text === 'string') return item.text
+  const content = item.content ?? item.input
+  if (typeof content === 'string') return content
+  return array(content).map(part => {
+    if (typeof part === 'string') return part
+    const block = record(part)
+    return block.type === 'text' || block.type === 'input_text' || block.type === 'output_text'
+      ? string(block.text) ?? '' : ''
+  }).join('')
+}
+
+// Text first, then bound the reply. Tool payloads, reasoning and attachments
+// must never crowd visible history out of the budget or appear in the feed.
+export function goCodexThreadHistory(
+  thread: JsonRecord, threadId: string, cwd?: string, limit?: number,
+): GoCodexHistory {
+  const path = string(thread.cwd)
+  if (thread.id !== threadId || !Array.isArray(thread.turns) || (cwd && cwd !== '~' && path !== cwd)) {
+    throw new Error('history-mismatch')
+  }
+  const historyOnly = path !== undefined && normalizeCodexPathForCompare(path) === normalizeCodexPathForCompare(codexHistoryHome())
+  const events: JsonRecord[] = []
+  let turn = 0
+  let activeTurnId: string | undefined
+  const promptTurns = new Map<number, string>()
+  for (const rawTurn of thread.turns) {
+    const current = record(rawTurn)
+    turn++
+    const time = normalizeTime(current.createdAt) || normalizeTime(current.startedAt) || normalizeTime(thread.createdAt)
+    const running = current.status === 'inProgress' || current.status === 'running'
+    const turnId = string(current.id)
+    if (running) activeTurnId = turnId
+    let sawPrompt = false
+    events.push({ type: 'turn.start', seq: events.length + 1, time, turn, origin: 'user' })
+    for (const [index, rawItem] of array(current.items).entries()) {
+      const item = record(rawItem)
+      const user = item.type === 'userMessage'
+      // Only the initial user item can represent turn/start. A steer must
+      // not inherit its ID if the initial item is invisible or trimmed.
+      const prompt = user && !sawPrompt
+      if (user) sawPrompt = true
+      if (!user && item.type !== 'agentMessage') continue
+      const text = visibleText(item)
+      if (!text || (!user && item.phase === 'final_answer' && item.delivery == null && silentHeartbeat.test(text))) continue
+      const id = string(item.id) || 'history-' + (string(current.id) || turn) + '-' + index
+      const base = { seq: events.length + 1, time: normalizeTime(item.createdAt) || time, turn }
+      if (prompt && turnId) promptTurns.set(base.seq, turnId)
+      events.push(messageEvent(base, user, id, text))
+    }
+    if (running) continue
+    const kind = current.status === 'failed' || current.error != null ? 'failed'
+      : ['interrupted', 'cancelled', 'canceled', 'aborted'].includes(String(current.status)) ? 'cancelled' : 'completed'
+    events.push({ type: 'turn.end', seq: events.length + 1, turn, reason: { kind },
+      time: normalizeTime(current.updatedAt) || normalizeTime(current.completedAt) || time })
+  }
+  const bounded = boundedText(events, limit)
+  const floor = events.length - bounded.events.length
+  if (floor) for (const seq of promptTurns.keys()) if (seq <= floor) promptTurns.delete(seq)
+  return { ...bounded, promptTurns, cwd: historyOnly ? '~' : path, seq: events.length, turn, activeTurnId,
+    ...(typeof thread.updatedAt === 'number' && Number.isFinite(thread.updatedAt) ? { revision: thread.updatedAt } : {}),
+    ...(historyOnly ? { historyOnly: true } : {}) }
+}
+
+// Go clears a pending send only after observing its original ID. Restore it
+// on this device's projection without modifying the stored or shared history.
+export function restorePromptIds(history: GoCodexHistory, ids: ReadonlyMap<string, string>): GoCodexHistory {
+  const turns = history.promptTurns
+  if (!turns?.size || !ids.size) return history
+  let changed = false
+  const events = history.events.map(event => {
+    if (event.type !== 'user.message' || typeof event.seq !== 'number') return event
+    const turnId = turns.get(event.seq)
+    const id = turnId && ids.get(turnId)
+    if (!id || (id === event.id && id === event.anchor)) return event
+    changed = true
+    return { ...event, id, anchor: id }
+  })
+  if (!changed) return history
+  const bounded = boundedText(events)
+  return { ...history, events: bounded.events, hasEarlier: history.hasEarlier || bounded.hasEarlier }
 }
 
 export function goAcpHistory(value: unknown, cwd: string) {
@@ -46,21 +154,33 @@ function projectText(records: readonly { event: NativeEvent }[], hasMore: boolea
         .map(block => string(block.text) ?? '').join('')
       if (!text) continue
       const id = string(message.id) || 'history-' + event.seq
-      events.push(user
-        ? { ...base, type: 'user.message', id, anchor: id, source: 'user', text, blocks: [] }
-        : { ...base, type: 'assistant.message', canonical: true, attemptId: id, anchor: id, blocks: [{ type: 'text', text }] })
+      events.push(messageEvent(base, user, id, text))
     }
   }
+  const bounded = boundedText(events)
+  return { ...bounded, hasEarlier: hasMore || bounded.hasEarlier, turn, seq }
+}
+
+function messageEvent(base: JsonRecord, user: boolean, id: string, text: string): JsonRecord {
+  return user
+    ? { ...base, type: 'user.message', id, anchor: id, source: 'user', text, blocks: [] }
+    : { ...base, type: 'assistant.message', canonical: true, attemptId: id, anchor: id, blocks: [{ type: 'text', text }] }
+}
+
+function boundedText(events: JsonRecord[], limit?: number) {
   // Leave room for host.state and feed envelopes in the 1 MiB replay buffer.
-  let bytes = 0
+  let bytes = 2
   let start = events.length
+  let messages = 0
   while (start > 0 && events.length - start < 1000) {
-    bytes += Buffer.byteLength(JSON.stringify(events[start - 1]))
+    const event = events[start - 1]!
+    const message = event.type === 'assistant.message' || event.type === 'user.message'
+    if (message && limit !== undefined && messages >= limit) break
+    bytes += Buffer.byteLength(JSON.stringify(event)) + (start === events.length ? 0 : 1)
     if (bytes > 768 * 1024) break
+    if (message) messages++
     start--
   }
-  if (start > 0 && !events.slice(start).some(event => event.type === 'assistant.message' || event.type === 'user.message')) {
-    throw new Error('history-too-large')
-  }
-  return { events: events.slice(start), hasEarlier: hasMore || start > 0, turn, seq }
+  if (start > 0 && !messages) throw new Error('history-too-large')
+  return { events: events.slice(start), hasEarlier: start > 0 }
 }

@@ -205,10 +205,10 @@ describe('workspace-path-guard', () => {
     await mkdir(customDsh, { recursive: true })
     await mkdir(remoteStorage, { recursive: true })
     await mkdir(projectDir, { recursive: true })
-    await symlink(realHome, homeLink, 'dir')
-    await symlink(customDsh, dshLink, 'dir')
-    await symlink(remoteStorage, remoteStorageLink, 'dir')
-    await symlink(projectDir, projectLink, 'dir')
+    await symlink(realHome, homeLink, process.platform === 'win32' ? 'junction' : 'dir')
+    await symlink(customDsh, dshLink, process.platform === 'win32' ? 'junction' : 'dir')
+    await symlink(remoteStorage, remoteStorageLink, process.platform === 'win32' ? 'junction' : 'dir')
+    await symlink(projectDir, projectLink, process.platform === 'win32' ? 'junction' : 'dir')
 
     const env = { ...process.env, DSH_HOME: customDsh, DSH_REMOTE_STORAGE_HOME: remoteStorage }
     try {
@@ -290,7 +290,7 @@ describe('workspace-path-guard', () => {
       await mkdir(realParent, { recursive: true })
       const realBase = await realpath(realParent)
       const aliasBase = join(root, 'alias-base')
-      await symlink(realBase, aliasBase, 'dir')
+      await symlink(realBase, aliasBase, process.platform === 'win32' ? 'junction' : 'dir')
       await mkdir(join(realBase, 'alice'), { recursive: true })
 
       const aliasHome = join(aliasBase, 'alice')

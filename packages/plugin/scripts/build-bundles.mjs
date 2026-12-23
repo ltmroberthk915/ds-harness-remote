@@ -35,6 +35,11 @@ await buildBundle({
   platform: 'node',
   format: 'esm',
   sourcemap: true,
+  // Explicit local build only. Shared builds retain upstream visibility defaults.
+  define: process.argv.includes('--go-desktop') ? {
+    'process.env.DSH_REMOTE_CODEX_INCLUDE_PROJECTLESS': '"1"',
+    'process.env.DSH_REMOTE_CODEX_ARCHIVED_PREVIEWS': '"1"',
+  } : undefined,
   outfile: join(root, 'dist/index.js'),
   // Inline werift so Desktop's generation validator never walks its `buffer`
   // dependency (Node resolves that name to a builtin id rather than a path).

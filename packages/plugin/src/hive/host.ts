@@ -9,7 +9,7 @@ import type { SafeLogger } from '../logging.js'
 import { array, record, string, type JsonRecord } from '../virtual-harness-core.js'
 import { codexHistoryPages } from '../codex/thread-pages.js'
 import { CODEX_HISTORY_PAGE_MAX_MESSAGES } from '../codex/virtual-values.js'
-import { goAcpHistory, goCodexHistory } from './history.js'
+import { goAcpHistory, goCodexHistory, restorePromptIds } from './history.js'
 import { HiveFeeds, hiveId, nodeName } from './feed.js'
 import { createDsh, dshWorkspaces, DshSession, type DshCarrier } from './dsh.js'
 import { acceptsMode, acpModeCatalog, bypass, goOptions, isOrdinaryToolPermission, codexOptions, confirmedCodexMode, directMode, type DirectMode, type ModeOption } from './modes.js'
@@ -17,8 +17,10 @@ import { Room, agentId, maxRoomMembers, roomRequests, type Guest } from './room.
 import { GuestRooms, guestWorkspace, type VisitingSeat } from './guest.js'
 import type { HiveChange } from './settings.js'
 
+import { archivedCodexPrefix, CodexObservers } from './codex-observers.js'
+import { CodexSubmissions, SubmissionUnknown } from './codex-submissions.js'
+
 const maxDirectSessions = 8
-const archivedCodexPrefix = 'archived:'
 const hiveKey = z.string().min(1).max(256)
 // ACP native ids can occupy all 256 characters before Go adds the backend.
 const hiveSessionKey = z.union([hiveKey, z.string().max(293).regex(/^(claude|acp:[a-zA-Z0-9_-]{1,32})\/.{1,256}$/)])
@@ -62,7 +64,8 @@ const hiveSubscription = z.object({
     }).strict(),
   }).strict(),
 }).strict()
-type Peer = Pick<CodexPeerBridge, 'call' | 'openStream' | 'closeStream' | 'respond'>
+type Peer = Pick<CodexPeerBridge, 'call' | 'openStream' | 'closeStream' | 'respond'> & Partial<Pick<CodexPeerBridge, 'readHiveHistory'>>
+type Claim = NonNullable<ReturnType<CodexObservers['claim']>>
 type AcpPeer = Pick<AcpPeerBridge, 'hasStreamFor' | 'call' | 'callHive' | 'openStream' | 'closeStream' | 'respond'>
 interface Agent { id: string; label: string; acp?: string }
 
@@ -120,7 +123,7 @@ class Session {
     options: { id: string; kind: string; label: string }[]
   }>()
   readonly submitted = new Set<string>()
-  readonly feed: string
+  feed: string
   nativeMode?: DirectMode
   syntheticBypass = false
   bypassGeneration = 0
@@ -293,6 +296,7 @@ class Session {
 export class HiveHost {
   private readonly feeds: HiveFeeds
   private readonly guests: GuestRooms
+  private readonly observers: CodexObservers
   private readonly deletedRooms = new Set<string>()
   private readonly changingRooms = new Set<string>()
   private readonly rooms = new Map<string, Room>()
@@ -308,6 +312,8 @@ export class HiveHost {
     private readonly backends: () => string[] = () => [],
     private readonly dsh?: DshCarrier,
     private readonly codexRoots: () => Promise<string[]> = async () => [],
+    private readonly submissions = new CodexSubmissions(),
+    private readonly peerDeviceId = 'local',
   ) {
     this.feeds = new HiveFeeds(
       (room, host) => this.rooms.get(room)?.invited(host) ?? this.guests.follows(room, host),
@@ -322,6 +328,9 @@ export class HiveHost {
       host => this.guests.disconnected(host),
     )
     this.guests = new GuestRooms(this.feeds, (seat, text) => this.visit(seat, text))
+    this.observers = new CodexObservers(this.feeds,
+      (id, cwd) => this.codexHistory(id, cwd),
+      threadId => this.peer.call({ method: 'thread/read', params: { threadId, includeTurns: false } }))
   }
 
   private async guestRoots(agent: Agent) {
@@ -626,18 +635,24 @@ export class HiveHost {
     return goAcpHistory(page, workspacePath)
   }
 
-  private async codexHistory(threadId: string, cwd?: string, limit = 100) {
+  private async codexHistory(threadId: string, cwd?: string, limit?: number, prepareResume = false) {
+    const key = 'codex/' + threadId
     if (threadId.startsWith(archivedCodexPrefix)) {
       if (process.env.DSH_REMOTE_CODEX_ARCHIVED_PREVIEWS !== '1') throw new Error('unavailable')
       threadId = threadId.slice(archivedCodexPrefix.length)
     }
-    const page = await this.peer.call({ method: 'dsh/sessionHistory', params: { threadId, maxMessages: Math.min(limit, CODEX_HISTORY_PAGE_MAX_MESSAGES) } })
+    if (this.peer.readHiveHistory) {
+      const history = await this.peer.readHiveHistory(threadId, cwd, limit, prepareResume)
+      if (this.closed) throw new Error('closed')
+      return restorePromptIds(history, this.submissions.promptIds(this.peerDeviceId, key))
+    }
+    const page = await this.peer.call({ method: 'dsh/sessionHistory', params: { threadId, maxMessages: Math.min(limit ?? 100, CODEX_HISTORY_PAGE_MAX_MESSAGES) } })
     if (this.closed) throw new Error('closed')
     return goCodexHistory(page, threadId, cwd)
   }
 
   private async open(agent: Agent, target: Extract<z.infer<typeof hiveRequest>, { op: 'open' }>['target'],
-    mode?: DirectMode, forRoom = false) {
+    mode?: DirectMode, forRoom = false, claim?: Claim) {
     if (mode && !acceptsMode(agent, mode)) throw new ModeUnavailable()
     if (agent.id === 'codex' && target.kind === 'resume' && target.sessionId.startsWith(archivedCodexPrefix)) {
       throw new Error('history-only')
@@ -668,8 +683,9 @@ export class HiveHost {
           const loaded = record(await this.acp!.call({ method: 'session/load', params: { backend: agent.acp, sessionId } }))
           result = { thread: { id: loaded.sessionId ?? sessionId, cwd: history.cwd } }
         } else {
-          history = await this.codexHistory(sessionId, target.cwd)
-          if (forRoom && history.activeTurnId) throw new Error('busy')
+          history = await this.codexHistory(sessionId, target.cwd, undefined, true)
+          if (history.historyOnly || ((forRoom || claim) && history.activeTurnId)) throw new Error('busy')
+          if (claim && (!claim.current() || history.cwd !== claim.cwd)) throw new Error('scope-changed')
           result = await this.peer.call({ method: 'thread/resume', params: { threadId: sessionId } })
         }
       } else if (agent.id === 'dsh') {
@@ -718,6 +734,8 @@ export class HiveHost {
         session.options = catalog.options
         session.nativeMode = catalog.current
       }
+      if (claim && (!claim.current() || !history || history.activeTurnId || session.cwd !== claim.cwd
+        || record(thread.status).type === 'active')) throw new Error('busy')
       if (history) {
         session.turn = history.turn
         session.seq = history.seq
@@ -751,6 +769,15 @@ export class HiveHost {
         if (mode && session.mode !== mode && !backendDefault) {
           await this.setMode(session, mode)
         }
+        // Keep the exact feed the stock app is already following. Promotion
+        // happens only after an explicit submit and a successful stream open.
+        if (claim && history) {
+          if (!claim.current() || session.busy) throw new Error('busy')
+          claim.commit(history)
+          this.feeds.remove(session.feed)
+          session.feed = claim.feed
+          session.state()
+        } else if (agent.id === 'codex') this.observers.drop(session.key)
       } catch (error) {
         this.forget(session)
         await this.closeStream(session).catch(() => {})
@@ -771,8 +798,16 @@ export class HiveHost {
     const parsed = hiveEnvelope.safeParse(payload)
     if (!parsed.success) return rejectedRequest(payload, parsed.error.issues[0]!, logger)
     try {
-      return { ok: true, result: await this.dispatch(parsed.data.args.request) }
+      const req = parsed.data.args.request
+      if (req.op === 'submit' && req.key.startsWith('codex/')) {
+        const result = await this.submissions.once(this.peerDeviceId, req.key, req.input.clientMessageId, () => this.dispatch(req))
+        return { ok: true, result }
+      }
+      return { ok: true, result: await this.dispatch(req) }
     } catch (error) {
+      if (error instanceof SubmissionUnknown) {
+        return { ok: false, error: { code: 'submission-unknown', message: 'Delivery is unconfirmed. Check the conversation before sending again.' } }
+      }
       if (error instanceof NotLive) {
         return { ok: false, error: { code: 'not-live', message: 'This session is not running on the Host.' } }
       }
@@ -931,7 +966,26 @@ export class HiveHost {
       if (req.op === 'room-say') await room.say(req.text, req.to)
       return {}
     }
-    const session = this.sessions.get(req.key)
+    let session = this.sessions.get(req.key)
+    if (!session && req.key.startsWith('codex/') && this.peer.readHiveHistory && !visitor) {
+      if (req.op === 'attach') {
+        this.agent('codex')
+        return this.observers.attach(req.key)
+      }
+      if (this.observers.has(req.key)) {
+        if (req.op === 'close') { this.observers.drop(req.key); return {} }
+        if (req.op === 'cancel') return { outcome: 'unknown' }
+        if (req.op === 'mode') throw new ModeUnavailable()
+        if (req.op === 'submit') {
+          const claim = this.observers.claim(req.key)
+          if (!claim) return { accepted: false, reason: 'busy' }
+          try {
+            session = await this.open(this.agent('codex'),
+              { kind: 'resume', sessionId: claim.sessionId, cwd: claim.cwd }, undefined, false, claim)
+          } finally { claim.release() }
+        }
+      }
+    }
     if (!session && req.op === 'attach') throw new NotLive()
     if (!session) throw new Error('not-live')
     if (session.visitor && (req.op === 'mode' || req.op === 'close' ||
@@ -970,13 +1024,16 @@ export class HiveHost {
           return { accepted: true }
         }
         const result = record(await this.peer.call({ method: 'turn/start', params: { threadId, input: [{ type: 'text', text }] } }))
-        if (session.busy && session.turn === turn) session.turnId ??= string(record(result.turn).id)
+        const turnId = string(record(result.turn).id)
+        if (turnId) this.submissions.confirm(this.peerDeviceId, req.key, clientMessageId, turnId)
+        if (session.busy && session.turn === turn) session.turnId ??= turnId
         return { accepted: true }
       } catch (error) {
         if (session.busy && session.turn === turn && !session.turnId) {
           session.finish('failed')
           this.publish()
         }
+        if (session.agent.id === 'codex') throw new SubmissionUnknown()
         throw error
       }
     }
@@ -1088,6 +1145,7 @@ export class HiveHost {
   close() {
     this.closed = true
     this.guests.close()
+    this.observers.close()
     this.lifetime.abort()
     for (const session of this.sessions.values()) session.syntheticBypass = false
     this.deletedRooms.clear()

@@ -26,6 +26,7 @@ interface Reader {
   sent: number
   first: boolean
   waiting: boolean
+  deadline?: number
 }
 
 interface Link {
@@ -106,6 +107,49 @@ export class HiveFeeds {
     }
   }
 
+  // Only poll a chat while a direct subscriber actually consumes its feed.
+  watched(name: string): boolean {
+    for (const link of this.links.values()) {
+      if (link.hiveOnly || link.signal.aborted) continue
+      for (const reader of link.readers.values()) if (reader.name === name) return true
+    }
+    return false
+  }
+
+  // Go waits for the head announced on the first page, even across epoch
+  // resets. Never supersede a partial replay. On explicit reattach the ordered
+  // stream may still have a final ACK in flight, or no first page sent yet.
+  drained(name: string, options: { reattach?: boolean } = {}): boolean {
+    const head = this.feeds.get(name)?.head
+    for (const link of this.links.values()) {
+      if (link.hiveOnly || link.signal.aborted) continue
+      for (const reader of link.readers.values()) {
+        if (reader.name !== name) continue
+        if (options.reattach && reader.first) continue
+        if (reader.first || reader.sent !== head || (reader.waiting && !options.reattach)) return false
+      }
+    }
+    return true
+  }
+
+  // Replace one snapshot atomically. An old ACK must not unblock the new epoch.
+  // Reset even if the replacement has exactly the same number of entries.
+  replace(name: string, events: readonly unknown[], state: unknown): void {
+    this.feeds.delete(name)
+    for (const event of events) this.append(name, event)
+    this.append(name, state, 'state')
+    for (const link of this.links.values()) {
+      for (const reader of link.readers.values()) {
+        if (reader.name !== name) continue
+        reader.first = true
+        reader.waiting = false
+        // Replacing a snapshot is not an ACK. Keep any outstanding deadline.
+        reader.sent = -1
+      }
+      link.wake?.()
+    }
+  }
+
   remove(name: string): void {
     this.feeds.delete(name)
     for (const link of this.links.values()) link.wake?.()
@@ -137,7 +181,10 @@ export class HiveFeeds {
       } else if (frame[0] === 'close') link.readers.delete(ch)
       else {
         const reader = link.readers.get(ch)
-        if (reader && frame[2] === this.feeds.get(reader.name)?.epoch && frame[3] === reader.sent) reader.waiting = false
+        if (reader && frame[2] === this.feeds.get(reader.name)?.epoch && frame[3] === reader.sent) {
+          reader.waiting = false
+          reader.deadline = undefined
+        }
       }
     }
     link.wake?.()
@@ -172,6 +219,13 @@ export class HiveFeeds {
       yield { v: 1, node: this.id }
       yield { frames: [['node', this.id, ++this.sequence, [link.node], this.boot]] }
       while (!link.signal.aborted) {
+        // Go's link probe can succeed while its conversation stream has
+        // stopped acknowledging data. End this watch only, without replaying
+        // commands. Go observes onDone and reattaches its conversation.
+        const now = Date.now()
+        let deadline = Infinity
+        for (const reader of link.readers.values()) deadline = Math.min(deadline, reader.deadline ?? Infinity)
+        if (deadline <= now) return
         const frames: unknown[] = [...link.denied.splice(0), ...link.peers.drain()]
         for (const [ch, reader] of link.readers) {
           const feed = this.feeds.get(reader.name)
@@ -194,11 +248,18 @@ export class HiveFeeds {
           frames.push(['data', ch, entries, { head: feed.head, ...(reset ? { epoch: feed.epoch, floor } : {}) }])
           reader.first = false
           reader.waiting = entries.length > 0
+          if (reader.waiting && !link.hiveOnly && reader.name.startsWith(this.id + '/s/codex/')) {
+            reader.deadline ??= now + 45_000
+          }
           reader.sent = entries.at(-1)?.[0] ?? feed.head
           break
         }
         if (frames.length) yield { frames }
-        else await new Promise<void>(resolve => { link.wake = resolve })
+        else await new Promise<void>(resolve => {
+          const timer = Number.isFinite(deadline) ? setTimeout(() => link.wake?.(), deadline - now) : undefined
+          timer?.unref?.()
+          link.wake = () => { clearTimeout(timer); link.wake = undefined; resolve() }
+        })
       }
     } finally {
       link.signal.removeEventListener('abort', close)
