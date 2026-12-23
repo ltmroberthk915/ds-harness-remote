@@ -122828,7 +122828,7 @@ var WorkspaceTurnDiffStore = class {
       const beforeMissing = before.kind === "missing";
       const afterMissing = after.kind === "missing";
       const isBinary2 = before.kind === "binary" || after.kind === "binary" || before.kind === "too-large" && before.isBinary || after.kind === "too-large" && after.isBinary;
-      let tooLarge = !isBinary2 && (before.kind === "too-large" || after.kind === "too-large");
+      let tooLarge2 = !isBinary2 && (before.kind === "too-large" || after.kind === "too-large");
       const status2 = classifyTurnFileStatus(beforeMissing, afterMissing, postEntry);
       const oldPath = status2 === "renamed" || status2 === "copied" ? postEntry?.oldPath : void 0;
       const staged = postEntry?.staged ?? false;
@@ -122837,7 +122837,7 @@ var WorkspaceTurnDiffStore = class {
       let afterText = after.kind === "text" ? before.kind === "text" && before.fromGitBlob === true && after.fromGitBlob !== true ? normalizeCrLf(after.text) : after.text : "";
       let additions = null;
       let deletions = null;
-      if (!isBinary2 && !tooLarge) {
+      if (!isBinary2 && !tooLarge2) {
         const computed = computeUnifiedDiff(beforeText, afterText, relPath, WORKSPACE_GIT_DEFAULT_CONTEXT_LINES, {
           oldMissing: beforeMissing,
           newMissing: afterMissing,
@@ -122850,7 +122850,7 @@ var WorkspaceTurnDiffStore = class {
         totalDeletions += deletions;
         const entryBytes = Buffer.byteLength(beforeText, "utf8") + Buffer.byteLength(afterText, "utf8");
         if (turnStoredBytes + entryBytes > this.maxTurnBytes) {
-          tooLarge = true;
+          tooLarge2 = true;
           beforeText = "";
           afterText = "";
           truncated = true;
@@ -122874,7 +122874,7 @@ var WorkspaceTurnDiffStore = class {
         afterMissing,
         beforeText,
         afterText,
-        tooLarge
+        tooLarge: tooLarge2
       });
     }
     const turnId = randomUUID18();
@@ -142025,33 +142025,49 @@ import { promisify as promisify8 } from "node:util";
 import { gzip as gzip2 } from "node:zlib";
 var compress = promisify8(gzip2);
 var IDLE_MS = 3e4;
+var MAX_FIRST_REQUESTS = 4;
+var MAX_CURSORS = 8;
+function busy() {
+  return new RpcError("RATE_LIMITED", "Too many pending catalogues.", void 0, true);
+}
+function tooLarge() {
+  return new RpcError("RESPONSE_TOO_LARGE", "Directory exceeds the compressed catalogue limit.");
+}
 var GoCataloguePages = class {
   constructor(signal, logger2) {
     this.signal = signal;
     this.logger = logger2;
     signal.addEventListener("abort", () => {
-      for (const view2 of this.snapshots.keys()) this.release(view2);
+      for (const id7 of this.snapshots.keys()) this.release(id7);
     }, { once: true });
   }
   snapshots = /* @__PURE__ */ new Map();
-  preparing = /* @__PURE__ */ new Set();
+  preparing = 0;
   tail = Promise.resolve();
   async first(view2, result) {
     this.signal.throwIfAborted();
     if (!result.ok || !result.value || typeof result.value !== "object" || result.attachments?.length) return result;
-    if (this.preparing.has(view2) || this.snapshots.has(view2)) return result;
-    this.preparing.add(view2);
+    if (this.preparing >= MAX_FIRST_REQUESTS) throw busy();
+    this.preparing++;
     const prepare = this.tail.then(async () => {
       this.signal.throwIfAborted();
       const started = performance.now();
       const json2 = JSON.stringify(result.value);
       const size2 = Buffer.byteLength(json2);
-      if (size2 <= GO_CATALOGUE_PAGE_BYTES || size2 > GO_CATALOGUE_MAX_BYTES) return result;
-      const buffer3 = await compress(json2, { level: 2 });
+      if (size2 <= GO_CATALOGUE_PAGE_BYTES) return result;
+      if (size2 > GO_CATALOGUE_MAX_BYTES) throw tooLarge();
+      if (this.snapshots.size >= MAX_CURSORS) throw busy();
+      let available = GO_CATALOGUE_MAX_BYTES;
+      for (const snapshot3 of this.snapshots.values()) available -= snapshot3.buffer.length;
+      if (!available) throw busy();
+      let buffer3;
+      try {
+        buffer3 = await compress(json2, { level: 2, maxOutputLength: available });
+      } catch (error62) {
+        if (error62?.code !== "ERR_BUFFER_TOO_LARGE") throw error62;
+        throw available < GO_CATALOGUE_MAX_BYTES ? busy() : tooLarge();
+      }
       this.signal.throwIfAborted();
-      let retained = 0;
-      for (const snapshot3 of this.snapshots.values()) retained += snapshot3.buffer.length;
-      if (retained + buffer3.length > GO_CATALOGUE_MAX_BYTES) return result;
       try {
         this.logger?.info("Go catalogue compressed", {
           endpoint: view2 === "plugins" ? "pluginManager/listBundles" : "session/list",
@@ -142062,8 +142078,8 @@ var GoCataloguePages = class {
         });
       } catch {
       }
-      const snapshot2 = { id: randomUUID25(), size: size2, buffer: buffer3, next: 0, expires: 0 };
-      return this.page(view2, snapshot2);
+      const snapshot2 = { id: randomUUID25(), view: view2, size: size2, buffer: buffer3, next: 0, expires: 0 };
+      return this.page(snapshot2);
     });
     this.tail = prepare.then(() => {
     }, () => {
@@ -142071,20 +142087,20 @@ var GoCataloguePages = class {
     try {
       return await prepare;
     } finally {
-      this.preparing.delete(view2);
+      this.preparing--;
     }
   }
   read(view2, id7, index) {
     this.signal.throwIfAborted();
-    const snapshot2 = this.snapshots.get(view2);
-    if (snapshot2 && Date.now() >= snapshot2.expires) this.release(view2);
-    if (!snapshot2 || !this.snapshots.has(view2) || snapshot2.id !== id7) {
+    const snapshot2 = this.snapshots.get(id7);
+    if (snapshot2 && Date.now() >= snapshot2.expires) this.release(id7);
+    if (!snapshot2 || !this.snapshots.has(id7) || snapshot2.view !== view2) {
       throw new RpcError("TRANSFER_NOT_FOUND", "Session directory snapshot is unavailable.");
     }
     if (index !== snapshot2.next) throw new RpcError("INVALID_MESSAGE", "Read directory pages in order.");
-    return this.page(view2, snapshot2);
+    return this.page(snapshot2);
   }
-  page(view2, snapshot2) {
+  page(snapshot2) {
     const { id: id7, size: size2, buffer: buffer3 } = snapshot2;
     const count = Math.ceil(buffer3.length / GO_CATALOGUE_PAGE_BYTES);
     const index = snapshot2.next++;
@@ -142098,18 +142114,18 @@ var GoCataloguePages = class {
       bytes: buffer3.length,
       data: buffer3.toString("base64", start, Math.min(buffer3.length, start + GO_CATALOGUE_PAGE_BYTES))
     };
-    this.release(view2);
+    this.release(id7);
     if (snapshot2.next < count) {
       snapshot2.expires = Date.now() + IDLE_MS;
-      snapshot2.timer = setTimeout(() => this.release(view2), IDLE_MS);
+      snapshot2.timer = setTimeout(() => this.release(id7), IDLE_MS);
       snapshot2.timer.unref?.();
-      this.snapshots.set(view2, snapshot2);
+      this.snapshots.set(id7, snapshot2);
     }
     return { ok: true, value: { goCatalogue } };
   }
-  release(view2) {
-    clearTimeout(this.snapshots.get(view2)?.timer);
-    this.snapshots.delete(view2);
+  release(id7) {
+    clearTimeout(this.snapshots.get(id7)?.timer);
+    this.snapshots.delete(id7);
   }
 };
 
@@ -147576,7 +147592,7 @@ var HiveHost = class {
     if (!session2?.agent.acp) return false;
     if ("frame" in data2) {
       const pending = session2.approvals.size;
-      const busy = session2.busy;
+      const busy2 = session2.busy;
       const mode2 = session2.mode;
       session2.acpFrame(data2.frame.method, record5(data2.frame.params));
       if (session2.syntheticBypass && !session2.canBypass) {
@@ -147585,7 +147601,7 @@ var HiveHost = class {
       }
       if (mode2 !== session2.mode && session2.modeChange === "idle") session2.room?.recordMode(session2);
       if (session2.syntheticBypass && session2.eligible.size) void this.settleTools(session2);
-      if (mode2 !== session2.mode || busy !== session2.busy || pending !== session2.approvals.size) this.publish();
+      if (mode2 !== session2.mode || busy2 !== session2.busy || pending !== session2.approvals.size) this.publish();
     } else this.forget(session2);
     return true;
   }
@@ -147844,10 +147860,10 @@ var HiveHost = class {
     if (!session2 || session2.native || session2.agent.acp) return false;
     if ("frame" in data2) {
       const pending = session2.approvals.size;
-      const busy = session2.busy;
+      const busy2 = session2.busy;
       const mode2 = session2.mode;
       session2.frame(data2.frame.method, record5(data2.frame.params));
-      if (session2.mode !== mode2 || session2.busy !== busy || pending !== session2.approvals.size) this.publish();
+      if (session2.mode !== mode2 || session2.busy !== busy2 || pending !== session2.approvals.size) this.publish();
     } else this.forget(session2);
     return true;
   }

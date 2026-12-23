@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { gunzipSync } from 'node:zlib'
 import {
   createRpcRequest, encodeMessage, GO_CATALOGUE_CAPABILITY, GO_CATALOGUE_MAX_BYTES,
@@ -105,11 +105,95 @@ it('binds snapshots to the reader and filter, enforces order, and frees state on
   await expect(a.bridge.call(continuation(active, 1))).rejects.toThrow()
 })
 
-it('retains ordinary results for small or oversized values and never masks errors or attachment metadata', async () => {
+it('interleaves refreshes of the same view without sending a raw list or mixing snapshots', async () => {
+  const pages = new GoCataloguePages(new AbortController().signal)
+  const values = [large(120), large(190)]
+  const starts = await Promise.all(values.map(value => pages.first('active', { ok: true, value })))
+  const first = starts.map(page)
+  expect(first[0].id).not.toBe(first[1].id)
+  expect(first[0].count).toBeGreaterThan(1)
+  expect(first[1].count).toBeGreaterThan(first[0].count)
+  const chunks = first.map(part => [Buffer.from(part.data, 'base64')])
+  for (let index = 1; index < first[1].count; index++) {
+    for (const [reader, cursor] of first.entries()) {
+      if (index >= cursor.count) continue
+      const part = page(pages.read('active', cursor.id, index))
+      expect(part).toMatchObject({ id: cursor.id, index })
+      chunks[reader].push(Buffer.from(part.data, 'base64'))
+    }
+  }
+  for (const [reader, cursor] of first.entries()) {
+    expect(gunzipSync(Buffer.concat(chunks[reader])).toString()).toBe(JSON.stringify(values[reader]))
+    expect(() => pages.read('active', cursor.id, cursor.count)).toThrow(/unavailable/)
+  }
+})
+
+it('expires only the idle cursor when two snapshots have the same filter', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+  const { bridge, capabilities } = fixture(large())
+  await capabilities()
+  const a = page(await bridge.call(start))
+  const b = page(await bridge.call(start))
+  await vi.advanceTimersByTimeAsync(20_000)
+  expect(page(await bridge.call(continuation(b, 1))).id).toBe(b.id)
+  await vi.advanceTimersByTimeAsync(10_001)
+  await expect(bridge.call(continuation(a, 1))).rejects.toMatchObject({ code: 'TRANSFER_NOT_FOUND' })
+  expect(page(await bridge.call(continuation(b, 2))).id).toBe(b.id)
+})
+
+it('bounds first-page jobs and live cursors without evicting another reader', async () => {
+  const lifetime = new AbortController()
+  const pages = new GoCataloguePages(lifetime.signal)
+  const value = large(80)
+  const open = () => pages.first(undefined, { ok: true, value })
+  const busy = { code: 'RATE_LIMITED', retryable: true }
+  const pending = Array.from({ length: 4 }, open)
+  await expect(open()).rejects.toMatchObject(busy)
+  const first = page((await Promise.all(pending))[0])
+  for (let i = 0; i < 4; i++) expect(page(await open()).count).toBeGreaterThan(1)
+  await expect(open()).rejects.toMatchObject(busy)
+  for (let i = 1; i < first.count; i++) expect(page(pages.read(undefined, first.id, i)).id).toBe(first.id)
+  expect(page(await open()).count).toBeGreaterThan(1)
+  lifetime.abort()
+})
+
+it('shares the compressed memory budget across endpoints and recovers after expiry', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+  const lifetime = new AbortController()
+  const pages = new GoCataloguePages(lifetime.signal)
+  const text = randomBytes(4_400_000).toString('base64')
+  const first = page(await pages.first('plugins', { ok: true, value: [{ text }] }))
+  expect(first.bytes).toBeGreaterThan(GO_CATALOGUE_MAX_BYTES / 2)
+  const refresh = () => pages.first(undefined, { ok: true, value: { items: [{ text }] } })
+  await expect(refresh()).rejects.toMatchObject({ code: 'RATE_LIMITED', retryable: true })
+  expect(page(pages.read('plugins', first.id, 1)).index).toBe(1)
+  await vi.advanceTimersByTimeAsync(30_001)
+  expect(page(await refresh()).count).toBeGreaterThan(1)
+  lifetime.abort()
+})
+
+it('signals the read-only transfer fallback for an oversized negotiated directory only', async () => {
+  const value = { items: [{ sessionId: 'large', title: 'x'.repeat(GO_CATALOGUE_MAX_BYTES) }] }
+  const { router, capabilities, bridge } = fixture(value)
+  await capabilities()
+  const reply = await router.handle(createRpcRequest('harness.remote.call', start))
+  expect(reply).toMatchObject({ type: 'rpc.error', payload: { code: 'RESPONSE_TOO_LARGE' } })
+  await expect(bridge.call(list)).resolves.toEqual({ ok: true, value })
+  // Go retries a read via transfer with the original request, without the
+  // catalogue option. The Host must send chunks instead of negotiating again.
+  const transferId = randomUUID()
+  const bytes = Buffer.from(JSON.stringify(list))
+  bridge.openTransfer({ transferId, totalBytes: bytes.length, totalChunks: 1 })
+  bridge.appendTransfer({ transferId, index: 0, data: bytes.toString('base64') })
+  const result = await bridge.commitTransfer({ transferId })
+  expect(result).toMatchObject({ kind: 'chunked', transferId })
+  expect(bridge.closeTransfer({ transferId }).closed).toBe(true)
+})
+
+it('retains ordinary results for small values and never masks errors or attachment metadata', async () => {
   const pages = new GoCataloguePages(new AbortController().signal)
   const cases: TypertRpcResult[] = [
     { ok: true, value: { items: [] } },
-    { ok: true, value: { items: ['x'.repeat(GO_CATALOGUE_MAX_BYTES)] } },
     { ok: false, error: { code: 'failed', message: 'unavailable', details: {} } },
     { ok: true, value: large(), attachments: [{ path: ['file'], bytes: new Uint8Array([1]) }] },
   ]
