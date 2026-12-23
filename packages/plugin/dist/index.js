@@ -76903,7 +76903,7 @@ function parseIpv6(value) {
 }
 
 // packages/plugin/src/version.ts
-var PLUGIN_VERSION = "0.6.12-go.7";
+var PLUGIN_VERSION = "0.6.12-go.9";
 
 // packages/plugin/src/server-api.ts
 var TERMINAL_CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/u;
@@ -117811,6 +117811,46 @@ function isOversizedCodexFrame(frame) {
   return encodeMessage(createEvent("codex.app.frame", { streamId: MAX_STREAM_ID_PROBE, frame })).byteLength > MAX_SECURE_MESSAGE_BYTES;
 }
 
+// packages/plugin/src/codex/desktop-activity.ts
+var freshness = 12e4;
+function ordinaryFinal(item) {
+  return item.type === "agentMessage" && item.phase === "final_answer" && item.delivery == null;
+}
+function desktopCandidate(thread) {
+  if (thread.historyMode !== "paginated" || thread.archived === true || record5(thread.status).type !== "notLoaded") return;
+  const last = record5(array2(thread.turns).at(-1));
+  if (last.status !== "interrupted" || last.completedAt !== null || last.durationMs != null || last.error != null) return;
+  const turnId = string4(last.id);
+  const items = array2(last.items);
+  const itemId = string4(record5(items.at(-1)).id);
+  if (!turnId || !itemId || items.some((raw) => ordinaryFinal(record5(raw)))) return;
+  return { turnId, itemId };
+}
+async function desktopActivity(read, check2, threadId, cursor3, previous) {
+  check2();
+  const result = await read("thread/timeline/list", { threadId, limit: 8 }, 3e3);
+  check2();
+  const page = array2(record5(result).data).map(record5);
+  if (page.some((entry2) => entry2.turnId === cursor3.turnId && entry2.type === "turnCompleted")) return;
+  const overlap = page.findIndex((entry2) => entry2.type === "item" && entry2.turnId === cursor3.turnId && record5(entry2.item).id === cursor3.itemId);
+  if (overlap < 0) return;
+  const tail = page.slice(overlap);
+  for (const [i, entry2] of tail.entries()) {
+    const item = record5(entry2.item);
+    if (entry2.type !== "item" || entry2.turnId !== cursor3.turnId || !string4(item.id) || i > 0 && previous && (item.type === "agentMessage" || item.type === "userMessage")) return;
+  }
+  const newest = record5(tail.at(-1)?.item);
+  if (ordinaryFinal(newest)) return;
+  if (previous && tail.length === 1) return previous.until > Date.now() ? previous : void 0;
+  const recent = await read("thread/items/list", { threadId, limit: 1, sortDirection: "desc" }, 3e3);
+  check2();
+  const event2 = record5(array2(record5(recent).data)[0]);
+  if (event2.turnId !== cursor3.turnId || record5(event2.item).id !== newest.id) return;
+  const at = event2.completedAtMs ?? event2.startedAtMs;
+  if (typeof at !== "number" || !Number.isSafeInteger(at) || at > Date.now() + 5e3 || at + freshness <= Date.now()) return;
+  return { turnId: cursor3.turnId, itemId: previous ? String(newest.id) : cursor3.itemId, until: at + freshness };
+}
+
 // packages/plugin/src/codex/history-reader.ts
 var CODEX_HISTORY_PAGE_LIMIT = 25;
 var MAX_CODEX_HISTORY_PAGES = 64;
@@ -117827,6 +117867,12 @@ var CodexHistoryReader = class {
     this.readKnownThread = readKnownThread;
     this.callUpstream = callUpstream;
     this.logger = logger2;
+  }
+  async probeDesktop(threadId, cwd2, cursor3, check2) {
+    const { thread } = await this.readKnownThread(threadId);
+    check2();
+    if (thread.id !== threadId || thread.cwd !== cwd2 || thread.historyMode !== "paginated" || thread.archived === true || !isRecord16(thread.status) || thread.status.type !== "notLoaded") return;
+    return desktopActivity(this.callUpstream, check2, threadId, cursor3, cursor3);
   }
   async readThreadForHistory(connectionId, threadId, onAuthorized, projectTextItem) {
     const { thread: metadata } = await this.readKnownThread(threadId);
@@ -119819,6 +119865,12 @@ var CodexPeerBridge = class {
   closed = false;
   async call(input4) {
     return this.callDomain(input4, true);
+  }
+  async probeHiveDesktop(threadId, cwd2, cursor3) {
+    this.requireOpen();
+    const activity = await this.domain.probeHiveDesktop(this.context.connectionId, this, threadId, cwd2, cursor3);
+    this.requireOpen();
+    return activity;
   }
   async readHiveHistory(threadId, cwd2, limit, prepareResume = false) {
     this.requireOpen();
@@ -123913,6 +123965,15 @@ var CodexRemoteDomain = class {
     };
     return threadId === void 0 ? action() : this.threadLifecycle.use(threadId, action);
   }
+  // Private to the authenticated Go reader. This is not a client RPC.
+  async probeHiveDesktop(connectionId, peer, threadId, cwd2, cursor3) {
+    if (process.env.DSH_GO_OWNER_WATCH !== "1" || this.peers.get(connectionId) !== peer) return;
+    parseCodexCall("dsh/sessionHistory", { threadId });
+    const check2 = this.captureCallScope(connectionId);
+    const result = await this.historyReader.probeDesktop(threadId, cwd2, cursor3, check2);
+    check2();
+    return result;
+  }
   /** Internal Go reader. Do not apply native tool/image pagination to a text-only feed. */
   async readHiveHistory(connectionId, peer, threadId, cwd2, limit, prepareResume = false) {
     if (this.peers.get(connectionId) !== peer) {
@@ -123925,7 +123986,19 @@ var CodexRemoteDomain = class {
       const watermark = prepareResume ? this.frameBuffer.currentSeq() : void 0;
       const thread = await this.historyReader.readThreadForHistory(connectionId, threadId, assertCurrent, goTextItem);
       assertCurrent();
-      const result = goCodexThreadHistory(thread, threadId, cwd2, limit, true);
+      const candidate = process.env.DSH_GO_OWNER_WATCH === "1" && limit === void 0 && (!cwd2 || thread.cwd === cwd2) ? desktopCandidate(thread) : void 0;
+      const activity = candidate ? await desktopActivity(
+        (method, params, timeout) => this.callUpstream(method, params, timeout),
+        assertCurrent,
+        threadId,
+        candidate
+      ).catch(() => void 0) : void 0;
+      assertCurrent();
+      const turns = thread.turns;
+      const projected = activity && Array.isArray(turns) ? { ...thread, turns: [...turns.slice(0, -1), { ...turns.at(-1), status: "inProgress" }] } : thread;
+      const result = goCodexThreadHistory(projected, threadId, cwd2, limit, true);
+      if (activity && result.historyOnly) return goCodexThreadHistory(thread, threadId, cwd2, limit, true);
+      if (activity) result.desktopActivity = activity;
       if (watermark !== void 0 && !result.historyOnly) {
         const status2 = isRecord16(thread.status) ? thread.status.type : void 0;
         if (status2 === "notLoaded") this.rememberPermission(threadId, void 0);
@@ -138093,6 +138166,8 @@ var RelayCatalogues = class {
   headSince = 0;
   chatUntil = 0;
   awaitingSnapshot = false;
+  chatStream;
+  chatTransfer;
   pages = 0;
   get active() {
     return this.channel.mode === "Relay" || this.pending.length > 0;
@@ -138113,18 +138188,47 @@ var RelayCatalogues = class {
     this.sending = false;
     this.next();
   }
-  openingChat() {
+  openingChat(streamId) {
     this.awaitingSnapshot = true;
+    this.chatStream = streamId;
+    this.chatTransfer = void 0;
     this.chatUntil = performance.now() + 5e3;
     this.schedule();
   }
-  beginPage() {
-    this.awaitingSnapshot = false;
+  beginFrame(message) {
+    if (message.type !== "event" || !isRecord30(message.payload) || message.payload.event !== "harness.remote.frame" || !isRecord30(message.payload.data)) return;
+    const { streamId, value, transfer } = message.payload.data;
+    if (this.chatStream && streamId !== this.chatStream) return;
+    if (isRecord30(value) && Array.isArray(value.events) && (value.op === "events" || typeof value.feed === "string")) {
+      return this.beginPage();
+    }
+    if (this.chatStream && isRecord30(transfer) && transfer.kind === "chunked" && typeof transfer.transferId === "string" && typeof transfer.totalChunks === "number") {
+      this.chatTransfer = { id: transfer.transferId, chunks: transfer.totalChunks };
+      return this.beginPage();
+    }
+  }
+  beginTransferReply(request2) {
+    if (!this.chatTransfer || request2.type !== "rpc.request" || !isRecord30(request2.payload)) return;
+    const { method, params } = request2.payload;
+    if (!isRecord30(params) || params.transferId !== this.chatTransfer.id) return;
+    if (method !== "harness.remote.transfer.read" && method !== "harness.remote.transfer.close") return;
+    return this.beginPage(method === "harness.remote.transfer.close" || params.index === this.chatTransfer.chunks - 1);
+  }
+  beginPage(lastChunk = false) {
+    const stream = this.chatStream;
+    const transfer = this.chatTransfer;
+    this.awaitingSnapshot = this.chatTransfer !== void 0;
     this.pages++;
     this.schedule();
     return () => {
       this.pages--;
-      this.chatUntil = performance.now() + 50;
+      if (stream === this.chatStream && transfer === this.chatTransfer) {
+        if (lastChunk) {
+          this.chatTransfer = void 0;
+          this.awaitingSnapshot = false;
+        }
+        this.chatUntil = performance.now() + (this.chatTransfer ? 850 : 50);
+      }
       this.schedule();
     };
   }
@@ -138141,8 +138245,9 @@ var RelayCatalogues = class {
     const head = this.pending[0];
     if (!head || this.sending) return;
     clearTimeout(this.timer);
-    const deadline = this.headSince + (this.awaitingSnapshot ? 7e3 : 1200);
-    const due = this.pages ? deadline : Math.min(deadline, Math.max(this.chatUntil, this.headSince + 32));
+    const deadline = this.headSince + (this.chatTransfer ? 12e3 : this.awaitingSnapshot ? 7e3 : 1200);
+    const grace = head.bytes >= 512 * 1024 ? 160 : 32;
+    const due = this.pages ? deadline : Math.min(deadline, Math.max(this.chatUntil, this.headSince + grace));
     const delay2 = due - performance.now();
     if (this.channel.mode === "Relay" && delay2 > 0) {
       this.timer = setTimeout(() => this.schedule(), Math.ceil(delay2));
@@ -138290,7 +138395,7 @@ var ConnectionController = class {
       if (encodedResponse.byteLength <= limit) {
         const queue = connection.catalogues;
         const action = queue?.active && response.type === "rpc.response" ? relayAction(message, encodedResponse.byteLength) : void 0;
-        if (queue && action === "chat") queue.openingChat();
+        if (queue && action && action !== "catalogue") queue.openingChat(action.streamId);
         if (queue && action === "catalogue") {
           const ready = queue.wait(encodedResponse.byteLength);
           if (!ready) {
@@ -138301,7 +138406,12 @@ var ConnectionController = class {
           await ready;
           if (!this.isActive(connection)) return;
         }
-        await this.deliverToChannel(connection.channel, response, encodedResponse, message);
+        const finish = queue?.active && response.type === "rpc.response" ? queue.beginTransferReply(message) : void 0;
+        try {
+          await this.deliverToChannel(connection.channel, response, encodedResponse, message);
+        } finally {
+          finish?.();
+        }
         if (action === "catalogue") queue?.sent();
       } else {
         const endpoint = extractEndpoint(message);
@@ -138369,7 +138479,7 @@ var ConnectionController = class {
     if (!this.isActive(connection)) {
       throw new Error("peer channel is not active");
     }
-    const finishPage = connection.catalogues && connection.channel.mode === "Relay" && isChatPage(message) ? connection.catalogues.beginPage() : void 0;
+    const finishPage = connection.channel.mode === "Relay" ? connection.catalogues?.beginFrame(message) : void 0;
     try {
       await this.deliverToChannel(connection.channel, message, encoded);
     } catch (error62) {
@@ -138452,12 +138562,9 @@ function relayAction(request2, bytes) {
   const { method, params } = request2.payload;
   if (!isRecord30(params)) return;
   if (method === "harness.remote.call" && params.endpoint === "session/list" && bytes > 128 * 1024) return "catalogue";
-  if (method === "harness.remote.stream.open" && params.endpoint === "agentBackends/watch" && isRecord30(params.payload) && isRecord30(params.payload.args) && isRecord30(params.payload.args.request) && (typeof params.payload.args.request.key === "string" || typeof params.payload.args.request.node === "string")) return "chat";
-}
-function isChatPage(message) {
-  if (message.type !== "event" || !isRecord30(message.payload) || message.payload.event !== "harness.remote.frame" || !isRecord30(message.payload.data)) return false;
-  const value = message.payload.data.value;
-  return isRecord30(value) && Array.isArray(value.events) && (value.op === "events" || typeof value.feed === "string");
+  if (method === "harness.remote.stream.open" && params.endpoint === "agentBackends/watch" && typeof params.streamId === "string" && isRecord30(params.payload) && isRecord30(params.payload.args) && isRecord30(params.payload.args.request) && params.payload.args.request.hiveOnly !== true && (typeof params.payload.args.request.key === "string" || typeof params.payload.args.request.node === "string")) {
+    return { streamId: params.streamId };
+  }
 }
 var ALLOWED_CONTROL_LOG_CODES = /* @__PURE__ */ new Set([
   ...errorCodes,
@@ -140560,12 +140667,13 @@ var HostServerConnection = class {
     };
     const usingDataSocket = tunnel.dataSocket !== void 0;
     const wireFrame = usingDataSocket ? encodeRelayDataFrame(createRelayDataFrame("relay", relayPayload), this.controlFrameLimits) : encodeControlFrame(createControlFrame("relay", relayPayload), this.controlFrameLimits);
-    const pacer = tunnel.relayPacer ??= new RelaySendPacer();
+    const goRelay = process.env.DSH_GO_OWNER_WATCH === "1";
+    const pacer = tunnel.relayPacer ??= new RelaySendPacer(goRelay ? { burstBytes: 128 * 1024 } : void 0);
     await pacer.consume(
       Buffer.byteLength(wireFrame, "utf8"),
       () => this.tunnels.get(tunnel.connectionId) === tunnel && tunnel.channel !== void 0 && socket.readyState === 1
     );
-    await waitForRelayCapacity(socket, process.env.DSH_GO_OWNER_WATCH === "1" ? { highWaterBytes: 192 * 1024, stallTimeoutMs: 9500, maxWaitMs: 12e3 } : void 0);
+    await waitForRelayCapacity(socket, goRelay ? { highWaterBytes: 192 * 1024, stallTimeoutMs: 9500, maxWaitMs: 12e3 } : void 0);
     if (this.tunnels.get(tunnel.connectionId) !== tunnel || tunnel.channel === void 0) {
       throw new Error("Relay tunnel closed");
     }
@@ -141708,6 +141816,33 @@ function selectFields(source, keys) {
   for (const key of keys) if (Object.hasOwn(source, key)) out[key] = source[key];
   return out;
 }
+function compactGoListHints(values) {
+  const hints = selectFields(values, goProjectionFields);
+  if (Array.isArray(hints.turnOutline)) {
+    hints.turnOutline = hints.turnOutline.map((turn) => isRecord31(turn) && (typeof turn.prompt === "string" || typeof turn.response === "string") ? selectFields(turn, ["turn", "turnId", "prompt", "response"]) : turn);
+  }
+  if (isRecord31(hints.inbox)) {
+    const inbox = { ...hints.inbox };
+    for (const slot of ["next-step", "next-turn"]) {
+      if (Array.isArray(inbox[slot]) && !inbox[slot].length) delete inbox[slot];
+    }
+    hints.inbox = inbox;
+  }
+  if (isRecord31(hints.sessionListMetadata) && hints.sessionListMetadata.title === hints.title) {
+    const metadata = { ...hints.sessionListMetadata };
+    delete metadata.title;
+    hints.sessionListMetadata = metadata;
+  }
+  if (isRecord31(hints.modelSelection)) {
+    const { next, lastUsed } = hints.modelSelection;
+    if (isRecord31(next) && isRecord31(lastUsed) && JSON.stringify(next) === JSON.stringify(lastUsed)) {
+      const selection = { ...hints.modelSelection };
+      delete selection.next;
+      hints.modelSelection = selection;
+    }
+  }
+  return hints;
+}
 function goRelaySessionList(result) {
   return transformSessionListResult(result, (rows) => rows.map((row) => {
     if (!isRecord31(row) || !isRecord31(row.projections) || !isRecord31(row.projections.values)) return row;
@@ -141715,9 +141850,13 @@ function goRelaySessionList(result) {
     for (const key of ["sessionStats", "tokenUsage", "contextPressure", "contextBreakdown"]) delete values[key];
     if (!nonEmptyTitle(values.title) && nonEmptyTitle(row.title)) values.title = row.title;
     if (rows.length > 256) {
+      if (!nonEmptyTitle(values.title)) {
+        const fallback = extractArchivedTitle(row);
+        if (fallback) values.title = fallback;
+      }
       return { ...selectFields(row, goListFields), projections: {
         ...selectFields(row.projections, ["kind", "asOfSeq"]),
-        values: selectFields(values, goProjectionFields)
+        values: compactGoListHints(values)
       } };
     }
     return { ...row, projections: { ...row.projections, values } };
@@ -145678,10 +145817,11 @@ function view(row) {
   };
 }
 var CodexObservers = class {
-  constructor(feeds, read, revision) {
+  constructor(feeds, read, revision, probe) {
     this.feeds = feeds;
     this.read = read;
     this.revision = revision;
+    this.probe = probe;
   }
   rows = /* @__PURE__ */ new Map();
   attaching = /* @__PURE__ */ new Map();
@@ -145747,7 +145887,7 @@ var CodexObservers = class {
       this.apply(row, history2, "attach");
       row.readMs = Math.max(0, Date.now() - started);
       row.errors = row.quiet = row.quietReads = 0;
-      this.schedule(row, 1500);
+      this.schedule(row, row.desktopActivity ? 400 : 1500);
       return view(row);
     } catch (error62) {
       if (row) this.drop(row.key);
@@ -145767,6 +145907,7 @@ var CodexObservers = class {
     const appended = previous && previous.every((value, i) => value === signature[i]) ? events.slice(previous.length) : previous && source === "poll" ? lateDesktopReplies(row, history2, signature, previous) : void 0;
     const changed = !appended || appended.length > 0 || history2.activeTurnId !== row.active || history2.title !== row.title;
     row.active = history2.activeTurnId;
+    row.desktopActivity = history2.desktopActivity;
     row.title = history2.title;
     if (changed) {
       row.lastState = Date.now();
@@ -145829,6 +145970,18 @@ var CodexObservers = class {
       return false;
     };
     try {
+      if (owner && row.desktopActivity && this.probe && !row.refreshPending) {
+        const started = Date.now();
+        const activity = Date.now() - row.lastRead < safetyReadMs ? await this.probe(row.id, row.cwd, row.desktopActivity) : void 0;
+        if (!canPublish()) return;
+        if (activity) {
+          row.desktopActivity = activity;
+          row.errors = 0;
+          this.schedule(row, Math.min(2500, Math.max(400, (Date.now() - started) * 4)));
+          return;
+        }
+        row.refreshPending = true;
+      }
       if (row.refreshPending) {
         const started = Date.now();
         const history2 = await this.read(row.id, row.cwd);
@@ -145836,7 +145989,7 @@ var CodexObservers = class {
         this.apply(row, history2, "poll");
         row.readMs = Math.max(0, Date.now() - started);
         row.errors = row.quietReads = 0;
-        this.schedule(row, 1500);
+        this.schedule(row, row.desktopActivity ? 400 : 1500);
         return;
       }
       const info = record5(record5(await this.revision(row.id)).thread);
@@ -145866,6 +146019,10 @@ var CodexObservers = class {
       row.errors = 0;
       if (!changed) row.quiet++;
       if (owner) {
+        if (row.desktopActivity) {
+          this.schedule(row, 400);
+          return;
+        }
         const due = ownerReadDelay(row, writing) - (Date.now() - row.lastRead);
         this.schedule(row, Math.max(750, Math.min(row.quietReads < 3 ? 1500 : 2500, due)));
       } else this.schedule(row, writing || changed ? 1500 : row.quiet < 4 ? 2500 : 6e3);
@@ -146299,7 +146456,8 @@ var HiveHost = class {
     this.observers = new CodexObservers(
       this.feeds,
       (id7, cwd2) => this.codexHistory(id7, cwd2),
-      (threadId) => this.peer.call({ method: "thread/read", params: { threadId, includeTurns: false } })
+      (threadId) => this.peer.call({ method: "thread/read", params: { threadId, includeTurns: false } }),
+      this.peer.probeHiveDesktop?.bind(this.peer)
     );
   }
   feeds;
@@ -146482,6 +146640,7 @@ var HiveHost = class {
       const nextTitle = string4(current.title);
       const nextState = JSON.stringify([current.instanceId, current.activeTurn, current.status]);
       if (!snapshot2 && !change.events.length && title === nextTitle && nextState === turnState) continue;
+      const stateChanged = nextState !== turnState;
       turnState = nextState;
       if (!first2 && nextTitle && nextTitle !== title) {
         yield {
@@ -146496,7 +146655,8 @@ var HiveHost = class {
       let pages = 0;
       const relay = mode2?.() === "Relay";
       const budget = snapshot2 ? transferFrames ? (relay ? 8 : 16) * 1024 * 1024 : MAX_SECURE_MESSAGE_BYTES - 256 * 1024 : (relay ? 12 : 48) * 1024;
-      for (const events of ownerPages(prefix, change.events, budget)) {
+      const tail = !session2 && stateChanged && current.status === "running" ? [...change.events, { type: "session.status", status: "running" }] : change.events;
+      for (const events of ownerPages(prefix, tail, budget)) {
         pages++;
         if (signal.aborted) return;
         count += events.length;

@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { record, string, type JsonRecord } from '../virtual-harness-core.js'
 import { HiveFeeds, hiveId } from './feed.js'
 import type { goCodexHistory } from './history.js'
+import type { DesktopActivity } from '../codex/desktop-activity.js'
 
 type History = ReturnType<typeof goCodexHistory>
 type Reader = (id: string, cwd?: string) => Promise<History>
@@ -27,6 +28,7 @@ interface Observer {
   lastSeq?: number
   signature: string[]
   active?: string
+  desktopActivity?: DesktopActivity
   lastState: number
   revision?: number
   lastRead: number
@@ -109,7 +111,8 @@ export class CodexObservers {
   private readonly attaching = new Map<string, Promise<ReturnType<typeof view>>>()
   private closed = false
 
-  constructor(private readonly feeds: HiveFeeds, private readonly read: Reader, private readonly revision: Revision) {}
+  constructor(private readonly feeds: HiveFeeds, private readonly read: Reader, private readonly revision: Revision,
+    private readonly probe?: (id: string, cwd: string, cursor: DesktopActivity) => Promise<DesktopActivity | undefined>) {}
 
   has(key: string) { return this.rows.has(key) }
 
@@ -159,7 +162,7 @@ export class CodexObservers {
       this.apply(row, history, 'attach')
       row.readMs = Math.max(0, Date.now() - started)
       row.errors = row.quiet = row.quietReads = 0
-      this.schedule(row, 1500)
+      this.schedule(row, row.desktopActivity ? 400 : 1500)
       return view(row)
     } catch (error) {
       if (row) this.drop(row.key)
@@ -184,6 +187,7 @@ export class CodexObservers {
       : previous && source === 'poll' ? lateDesktopReplies(row, history, signature, previous) : undefined
     const changed = !appended || appended.length > 0 || history.activeTurnId !== row.active || history.title !== row.title
     row.active = history.activeTurnId
+    row.desktopActivity = history.desktopActivity
     row.title = history.title
     if (changed) {
       row.lastState = Date.now()
@@ -243,6 +247,19 @@ export class CodexObservers {
       return false
     }
     try {
+      if (owner && row.desktopActivity && this.probe && !row.refreshPending) {
+        const started = Date.now()
+        const activity = Date.now() - row.lastRead < safetyReadMs
+          ? await this.probe(row.id, row.cwd, row.desktopActivity) : undefined
+        if (!canPublish()) return
+        if (activity) {
+          row.desktopActivity = activity
+          row.errors = 0
+          this.schedule(row, Math.min(2500, Math.max(400, (Date.now() - started) * 4)))
+          return
+        }
+        row.refreshPending = true
+      }
       if (row.refreshPending) {
         const started = Date.now()
         const history = await this.read(row.id, row.cwd)
@@ -250,7 +267,7 @@ export class CodexObservers {
         this.apply(row, history, 'poll')
         row.readMs = Math.max(0, Date.now() - started)
         row.errors = row.quietReads = 0
-        this.schedule(row, 1500)
+        this.schedule(row, row.desktopActivity ? 400 : 1500)
         return
       }
       const info = record(record(await this.revision(row.id)).thread)
@@ -276,6 +293,7 @@ export class CodexObservers {
       row.errors = 0
       if (!changed) row.quiet++
       if (owner) {
+        if (row.desktopActivity) { this.schedule(row, 400); return }
         const due = ownerReadDelay(row, writing) - (Date.now() - row.lastRead)
         this.schedule(row, Math.max(750, Math.min(row.quietReads < 3 ? 1500 : 2500, due)))
       } else this.schedule(row, writing || changed ? 1500 : row.quiet < 4 ? 2500 : 6000)

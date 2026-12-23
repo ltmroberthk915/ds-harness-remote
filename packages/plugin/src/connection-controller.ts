@@ -28,6 +28,8 @@ class RelayCatalogues {
   private headSince = 0
   private chatUntil = 0
   private awaitingSnapshot = false
+  private chatStream?: string
+  private chatTransfer?: { id: string; chunks: number }
   private pages = 0
 
   constructor(private readonly channel: AuthenticatedPeerChannel) {}
@@ -56,22 +58,59 @@ class RelayCatalogues {
     this.next()
   }
 
-  openingChat(): void {
+  openingChat(streamId: string): void {
     // After a fresh link Go probes a node first. The actual key watch may
     // arrive seconds later, followed by a slow desktop read. Do not start a
     // multi-megabyte, non-preemptible directory send between those steps.
     this.awaitingSnapshot = true
+    this.chatStream = streamId
+    this.chatTransfer = undefined
     this.chatUntil = performance.now() + 5_000
     this.schedule()
   }
 
-  beginPage(): () => void {
-    this.awaitingSnapshot = false
+  beginFrame(message: RemoteMessage): (() => void) | undefined {
+    if (message.type !== 'event' || !isRecord(message.payload) || message.payload.event !== 'harness.remote.frame'
+      || !isRecord(message.payload.data)) return
+    const { streamId, value, transfer } = message.payload.data
+    if (this.chatStream && streamId !== this.chatStream) return
+    if (isRecord(value) && Array.isArray(value.events) && (value.op === 'events' || typeof value.feed === 'string')) {
+      return this.beginPage()
+    }
+    // Large snapshots publish a descriptor rather than an inline event. Only
+    // the transfer issued on this connection's own chat stream gets priority.
+    if (this.chatStream && isRecord(transfer) && transfer.kind === 'chunked'
+      && typeof transfer.transferId === 'string' && typeof transfer.totalChunks === 'number') {
+      this.chatTransfer = { id: transfer.transferId, chunks: transfer.totalChunks }
+      return this.beginPage()
+    }
+  }
+
+  beginTransferReply(request: RemoteMessage): (() => void) | undefined {
+    if (!this.chatTransfer || request.type !== 'rpc.request' || !isRecord(request.payload)) return
+    const { method, params } = request.payload
+    if (!isRecord(params) || params.transferId !== this.chatTransfer.id) return
+    if (method !== 'harness.remote.transfer.read' && method !== 'harness.remote.transfer.close') return
+    return this.beginPage(method === 'harness.remote.transfer.close' || params.index === this.chatTransfer.chunks - 1)
+  }
+
+  private beginPage(lastChunk = false): () => void {
+    const stream = this.chatStream
+    const transfer = this.chatTransfer
+    this.awaitingSnapshot = this.chatTransfer !== undefined
     this.pages++
     this.schedule()
     return () => {
       this.pages--
-      this.chatUntil = performance.now() + 50
+      // Each transfer.read arrives after a full round trip. Release the
+      // directory if the phone stops reading or the head's deadline expires.
+      if (stream === this.chatStream && transfer === this.chatTransfer) {
+        if (lastChunk) {
+          this.chatTransfer = undefined
+          this.awaitingSnapshot = false
+        }
+        this.chatUntil = performance.now() + (this.chatTransfer ? 850 : 50)
+      }
       this.schedule()
     }
   }
@@ -92,8 +131,11 @@ class RelayCatalogues {
     const head = this.pending[0]
     if (!head || this.sending) return
     clearTimeout(this.timer)
-    const deadline = this.headSince + (this.awaitingSnapshot ? 7_000 : 1_200)
-    const due = this.pages ? deadline : Math.min(deadline, Math.max(this.chatUntil, this.headSince + 32))
+    const deadline = this.headSince + (this.chatTransfer ? 12_000 : this.awaitingSnapshot ? 7_000 : 1_200)
+    // Give a co-started chat request one mobile RTT to arrive before a large
+    // non-preemptible send. Already queued replies remain ordered and bounded.
+    const grace = head.bytes >= 512 * 1024 ? 160 : 32
+    const due = this.pages ? deadline : Math.min(deadline, Math.max(this.chatUntil, this.headSince + grace))
     const delay = due - performance.now()
     if (this.channel.mode === 'Relay' && delay > 0) {
       this.timer = setTimeout(() => this.schedule(), Math.ceil(delay))
@@ -288,7 +330,7 @@ export class ConnectionController {
       if (encodedResponse.byteLength <= limit) {
         const queue = connection.catalogues
         const action = queue?.active && response.type === 'rpc.response' ? relayAction(message, encodedResponse.byteLength) : undefined
-        if (queue && action === 'chat') queue.openingChat()
+        if (queue && action && action !== 'catalogue') queue.openingChat(action.streamId)
         if (queue && action === 'catalogue') {
           const ready = queue.wait(encodedResponse.byteLength)
           if (!ready) {
@@ -299,7 +341,12 @@ export class ConnectionController {
           await ready
           if (!this.isActive(connection)) return
         }
-        await this.deliverToChannel(connection.channel, response, encodedResponse, message)
+        const finish = queue?.active && response.type === 'rpc.response' ? queue.beginTransferReply(message) : undefined
+        try {
+          await this.deliverToChannel(connection.channel, response, encodedResponse, message)
+        } finally {
+          finish?.()
+        }
         if (action === 'catalogue') queue?.sent()
       } else {
         const endpoint = extractEndpoint(message)
@@ -375,8 +422,7 @@ export class ConnectionController {
     if (!this.isActive(connection)) {
       throw new Error('peer channel is not active')
     }
-    const finishPage = connection.catalogues && connection.channel.mode === 'Relay' && isChatPage(message)
-      ? connection.catalogues.beginPage() : undefined
+    const finishPage = connection.channel.mode === 'Relay' ? connection.catalogues?.beginFrame(message) : undefined
     try {
       await this.deliverToChannel(connection.channel, message, encoded)
     } catch (error) {
@@ -459,21 +505,18 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function relayAction(request: RemoteMessage, bytes: number): 'catalogue' | 'chat' | undefined {
+function relayAction(request: RemoteMessage, bytes: number): 'catalogue' | { streamId: string } | undefined {
   if (request.type !== 'rpc.request' || !isRecord(request.payload)) return
   const { method, params } = request.payload
   if (!isRecord(params)) return
   if (method === 'harness.remote.call' && params.endpoint === 'session/list' && bytes > 128 * 1024) return 'catalogue'
   if (method === 'harness.remote.stream.open' && params.endpoint === 'agentBackends/watch'
+    && typeof params.streamId === 'string'
     && isRecord(params.payload) && isRecord(params.payload.args) && isRecord(params.payload.args.request)
-    && (typeof params.payload.args.request.key === 'string' || typeof params.payload.args.request.node === 'string')) return 'chat'
-}
-
-function isChatPage(message: RemoteMessage): boolean {
-  if (message.type !== 'event' || !isRecord(message.payload) || message.payload.event !== 'harness.remote.frame'
-    || !isRecord(message.payload.data)) return false
-  const value = message.payload.data.value
-  return isRecord(value) && Array.isArray(value.events) && (value.op === 'events' || typeof value.feed === 'string')
+    && params.payload.args.request.hiveOnly !== true
+    && (typeof params.payload.args.request.key === 'string' || typeof params.payload.args.request.node === 'string')) {
+    return { streamId: params.streamId }
+  }
 }
 
 const ALLOWED_CONTROL_LOG_CODES = new Set<string>([

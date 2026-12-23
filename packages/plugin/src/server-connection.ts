@@ -1578,7 +1578,11 @@ export class HostServerConnection {
     const wireFrame = usingDataSocket
       ? encodeRelayDataFrame(createRelayDataFrame('relay', relayPayload), this.controlFrameLimits)
       : encodeControlFrame(createControlFrame('relay', relayPayload), this.controlFrameLimits)
-    const pacer = tunnel.relayPacer ??= new RelaySendPacer()
+    // Let the socket drain between full-size fragments on mobile Relay.
+    // Keep the sustained rate for healthy links; a full token bucket must
+    // not burst past the mobile high-water mark on every resume.
+    const goRelay = process.env.DSH_GO_OWNER_WATCH === '1'
+    const pacer = tunnel.relayPacer ??= new RelaySendPacer(goRelay ? { burstBytes: 128 * 1024 } : undefined)
     await pacer.consume(
       Buffer.byteLength(wireFrame, 'utf8'),
       () => this.tunnels.get(tunnel.connectionId) === tunnel && tunnel.channel !== undefined && socket.readyState === 1,
@@ -1586,7 +1590,7 @@ export class HostServerConnection {
     // Avoid filling the underlying socket with several seconds of stale UI
     // work. Break a stalled leg before Go's 15 s stream-open deadline. We
     // still serialize full messages, preserve ordering and obey relay pacing.
-    await waitForRelayCapacity(socket, process.env.DSH_GO_OWNER_WATCH === '1'
+    await waitForRelayCapacity(socket, goRelay
       ? { highWaterBytes: 192 * 1024, stallTimeoutMs: 9500, maxWaitMs: 12_000 }
       : undefined)
     if (this.tunnels.get(tunnel.connectionId) !== tunnel || tunnel.channel === undefined) {

@@ -314,6 +314,44 @@ function selectFields(source: Record<string, unknown>, keys: string[]) {
   for (const key of keys) if (Object.hasOwn(source, key)) out[key] = source[key]
   return out
 }
+
+// Stock Go's remote search reads prompt and response verbatim in list order.
+// Keep the complete corpus and opaque legacy entries. The chat loads its own
+// projections, so an outline in the directory need not repeat turn metadata.
+function compactGoListHints(values: Record<string, unknown>) {
+  const hints = selectFields(values, goProjectionFields)
+  if (Array.isArray(hints.turnOutline)) {
+    hints.turnOutline = hints.turnOutline.map(turn =>
+      isRecord(turn) && (typeof turn.prompt === 'string' || typeof turn.response === 'string')
+        ? selectFields(turn, ['turn', 'turnId', 'prompt', 'response']) : turn)
+  }
+  if (isRecord(hints.inbox)) {
+    // Missing slots and empty slots both decode as empty. Never simplify a
+    // queued message or remove the inbox projection's presence marker.
+    const inbox = { ...hints.inbox }
+    for (const slot of ['next-step', 'next-turn']) {
+      if (Array.isArray(inbox[slot]) && !inbox[slot].length) delete inbox[slot]
+    }
+    hints.inbox = inbox
+  }
+  if (isRecord(hints.sessionListMetadata) && hints.sessionListMetadata.title === hints.title) {
+    const metadata = { ...hints.sessionListMetadata }
+    delete metadata.title
+    hints.sessionListMetadata = metadata
+  }
+  if (isRecord(hints.modelSelection)) {
+    const { next, lastUsed } = hints.modelSelection
+    // SessionProjections.nextModel falls back to lastUsed. Only remove an
+    // exact duplicate, including any extra provider-specific settings.
+    if (isRecord(next) && isRecord(lastUsed) && JSON.stringify(next) === JSON.stringify(lastUsed)) {
+      const selection = { ...hints.modelSelection }
+      delete selection.next
+      hints.modelSelection = selection
+    }
+  }
+  return hints
+}
+
 export function goRelaySessionList(result: TypertRpcResult): TypertRpcResult {
   return transformSessionListResult(result, rows => rows.map(row => {
     if (!isRecord(row) || !isRecord(row.projections) || !isRecord(row.projections.values)) return row
@@ -324,8 +362,12 @@ export function goRelaySessionList(result: TypertRpcResult): TypertRpcResult {
     // and titles in every response. Go consumes the projected title.
     // Preserve search, sorting and subagent inputs. Detail reads stay intact.
     if (rows.length > 256) {
+      if (!nonEmptyTitle(values.title)) {
+        const fallback = extractArchivedTitle(row)
+        if (fallback) values.title = fallback
+      }
       return { ...selectFields(row, goListFields), projections: {
-        ...selectFields(row.projections, ['kind', 'asOfSeq']), values: selectFields(values, goProjectionFields),
+        ...selectFields(row.projections, ['kind', 'asOfSeq']), values: compactGoListHints(values),
       } }
     }
     return { ...row, projections: { ...row.projections, values } }

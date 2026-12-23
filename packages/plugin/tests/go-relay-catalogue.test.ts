@@ -1,6 +1,39 @@
 import { expect, it } from 'vitest'
 import { goRelaySessionList } from '../src/session-list-cache.js'
 
+it('keeps the full ordered search corpus, pending messages, model overrides and lineage in a compact Relay directory', () => {
+  const inboxItem = { id: 'queued', source: { kind: 'user-rpc' }, content: [{ type: 'text', text: '完整搜索内容' }] }
+  const lastUsed = { model: 'model', provider: 'provider', reasoningEffort: 'high' }
+  const subagent = { parentSessionId: 'root', mode: 'continuable' }
+  const outline = [
+    { prompt: '  first\n', response: 'original answer', turn: 1, turnId: 'a', startedAt: 100 },
+    { prompt: '  first\n', response: 'second answer', turnId: 'b', completedAt: 300 },
+    { opaque: true },
+  ]
+  const items = Array.from({ length: 300 }, (_, index) => ({
+    sessionId: String(index), updatedAt: index, parentSessionId: 'root', origin: 'subagent',
+    projections: { kind: 'sequenced', asOfSeq: 42, values: {
+      sessionListMetadata: { title: 'Title ' + index, blank: false }, subagent,
+      turnOutline: outline, inbox: { 'next-step': [], 'next-turn': [inboxItem] },
+      modelSelection: { lastUsed, next: { ...lastUsed, reasoningEffort: index ? 'high' : 'max' } },
+    } },
+  }))
+  const original = JSON.stringify(items)
+  const result = goRelaySessionList({ ok: true, value: { items } })
+  if (!result.ok) throw new Error('catalogue failed')
+  const rows = (result.value as { items: typeof items }).items
+  expect(rows).toHaveLength(items.length)
+  expect(rows[0].projections.values.modelSelection.next.reasoningEffort).toBe('max')
+  expect(rows.at(-1)).toMatchObject({ sessionId: '299', origin: 'subagent', parentSessionId: 'root',
+    projections: { kind: 'sequenced', asOfSeq: 42, values: {
+      title: 'Title 299', subagent, sessionListMetadata: { blank: false }, modelSelection: { lastUsed },
+      turnOutline: [{ prompt: '  first\n', response: 'original answer', turn: 1, turnId: 'a' }, { prompt: '  first\n', response: 'second answer', turnId: 'b' }, { opaque: true }],
+      inbox: { 'next-turn': [inboxItem] },
+    } } })
+  expect(JSON.stringify(rows).length).toBeLessThan(original.length * 0.85)
+  expect(JSON.stringify(items)).toBe(original)
+})
+
 it('sends only list fields for large Relay accounts while preserving each user and child row', () => {
   const items = Array.from({ length: 1900 }, (_, i) => ({
     sessionId: String(i), cwd: 'workspace', parentSessionId: i ? '0' : null, updatedAt: i,

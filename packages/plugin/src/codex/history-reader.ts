@@ -1,3 +1,4 @@
+import { desktopActivity, type DesktopActivity } from './desktop-activity.js'
 import type { SafeLogger } from '../logging.js'
 import { RpcError } from '../safe-error.js'
 import {
@@ -38,6 +39,14 @@ export class CodexHistoryReader {
     private readonly callUpstream: (method: string, params: unknown, timeoutMs?: number) => Promise<unknown>,
     private readonly logger: SafeLogger,
   ) {}
+
+  async probeDesktop(threadId: string, cwd: string, cursor: DesktopActivity, check: () => void) {
+    const { thread } = await this.readKnownThread(threadId)
+    check()
+    if (thread.id !== threadId || thread.cwd !== cwd || thread.historyMode !== 'paginated' ||
+      thread.archived === true || !isRecord(thread.status) || thread.status.type !== 'notLoaded') return
+    return desktopActivity(this.callUpstream, check, threadId, cursor, cursor)
+  }
 
   async readThreadForHistory(
     connectionId: string,

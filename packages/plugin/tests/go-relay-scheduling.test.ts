@@ -13,6 +13,10 @@ const watch = () => createRpcRequest('harness.remote.stream.open', {
 const page = (seq: number) => createEvent('harness.remote.frame', {
   streamId: 'chat', hasValue: true, value: { ...(seq === 1 ? { feed: 'chat' } : { op: 'events' }), events: [{ seq }] },
 })
+const transfer = (totalChunks: number, streamId = 'chat') => createEvent('harness.remote.frame', {
+  streamId, hasValue: true, transfer: { kind: 'chunked', transferId: 'snapshot', totalChunks, totalBytes: totalChunks * 512 * 1024 },
+})
+const read = (index: number) => createRpcRequest('harness.remote.transfer.read', { transferId: 'snapshot', index }, 'chunk-' + index)
 
 function fixture() {
   const publishers = new Map<string, (message: RemoteMessage) => Promise<void>>()
@@ -79,6 +83,49 @@ it('protects the static history through a slow node probe, key watch and native 
   await phone.publish(page(1))
   await vi.advanceTimersByTimeAsync(110)
   expect(phone.order()).toEqual(['probe', 'watch', 1, 'catalogue'])
+})
+
+it('lets a co-started watch and all transfer reads finish ahead of a large catalogue even after the initial grace', async () => {
+  const phone = await fixture().connect()
+  phone.push(list('huge-directory'))
+  await vi.advanceTimersByTimeAsync(110)
+  phone.push(watch())
+  await vi.advanceTimersByTimeAsync(1_800)
+  await phone.publish(transfer(9))
+  for (let index = 0; index < 9; index++) {
+    await vi.advanceTimersByTimeAsync(650)
+    phone.push(read(index))
+  }
+  await vi.advanceTimersByTimeAsync(100)
+  const replies = phone.sent.filter(message => message.type === 'rpc.response')
+  expect(replies.map(message => (message.payload as { requestId: string }).requestId))
+    .toEqual(['watch', ...Array.from({ length: 9 }, (_, i) => 'chunk-' + i), 'huge-directory'])
+  expect(phone.channel.close).not.toHaveBeenCalled()
+})
+
+it('unblocks the queue on abandoned, closed and unrelated transfers without confusing a Hive-only watch with a chat', async () => {
+  const phone = await fixture().connect()
+  phone.push(createRpcRequest('harness.remote.stream.open', {
+    endpoint: 'agentBackends/watch', streamId: 'hive', payload: { args: { request: { node: 'phone', hiveOnly: true } } },
+  }, 'hive'))
+  phone.push(list('first'))
+  await vi.advanceTimersByTimeAsync(10)
+  await phone.publish(transfer(12, 'hive'))
+  await vi.advanceTimersByTimeAsync(90)
+  expect(phone.sent.at(-1)).toMatchObject({ payload: { requestId: 'first' } })
+  phone.push(watch())
+  phone.push(list('abandoned'))
+  await vi.advanceTimersByTimeAsync(10)
+  await phone.publish(transfer(12))
+  await vi.advanceTimersByTimeAsync(900)
+  expect(phone.sent.at(-1)).toMatchObject({ payload: { requestId: 'abandoned' } })
+  phone.push(list('cancelled'))
+  phone.push(read(0))
+  await vi.advanceTimersByTimeAsync(90)
+  expect(phone.sent.at(-1)).toMatchObject({ payload: { requestId: 'chunk-0' } })
+  phone.push(createRpcRequest('harness.remote.transfer.close', { transferId: 'snapshot' }, 'close'))
+  await vi.advanceTimersByTimeAsync(100)
+  expect(phone.sent.at(-1)).toMatchObject({ payload: { requestId: 'cancelled' } })
 })
 
 it('releases a catalogue when the client probes without opening any chat', async () => {

@@ -95,7 +95,7 @@ const hiveSubscription = z.object({
     }).strict(),
   }).strict(),
 }).strict()
-type Peer = Pick<CodexPeerBridge, 'call' | 'openStream' | 'closeStream' | 'respond'> & Partial<Pick<CodexPeerBridge, 'readHiveHistory'>>
+type Peer = Pick<CodexPeerBridge, 'call' | 'openStream' | 'closeStream' | 'respond'> & Partial<Pick<CodexPeerBridge, 'readHiveHistory' | 'probeHiveDesktop'>>
 type Claim = NonNullable<ReturnType<CodexObservers['claim']>>
 type AcpPeer = Pick<AcpPeerBridge, 'hasStreamFor' | 'call' | 'callHive' | 'openStream' | 'closeStream' | 'respond'>
 interface Agent { id: string; label: string; acp?: string }
@@ -368,7 +368,8 @@ export class HiveHost {
     this.guests = new GuestRooms(this.feeds, (seat, text) => this.visit(seat, text))
     this.observers = new CodexObservers(this.feeds,
       (id, cwd) => this.codexHistory(id, cwd),
-      threadId => this.peer.call({ method: 'thread/read', params: { threadId, includeTurns: false } }))
+      threadId => this.peer.call({ method: 'thread/read', params: { threadId, includeTurns: false } }),
+      this.peer.probeHiveDesktop?.bind(this.peer))
   }
 
   private async guestRoots(agent: Agent) {
@@ -557,6 +558,7 @@ export class HiveHost {
       // delta. Omit redundant idle state ticks but keep actual turn changes.
       const nextState = JSON.stringify([current.instanceId, current.activeTurn, current.status])
       if (!snapshot && !change.events.length && title === nextTitle && nextState === turnState) continue
+      const stateChanged = nextState !== turnState
       turnState = nextState
       if (!first && nextTitle && nextTitle !== title) {
         yield { op: 'events', activeTurn: current.activeTurn, instanceId: current.instanceId,
@@ -573,7 +575,11 @@ export class HiveHost {
       const budget = snapshot
         ? transferFrames ? (relay ? 8 : 16) * 1024 * 1024 : MAX_SECURE_MESSAGE_BYTES - 256 * 1024
         : (relay ? 12 : 48) * 1024
-      for (const events of ownerPages(prefix, change.events, budget)) {
+      // Stock Go's transcript consumes inner status events. Keep a desktop
+      // writer observational: never advertise an interrupt or approval target.
+      const tail = !session && stateChanged && current.status === 'running'
+        ? [...change.events, { type: 'session.status', status: 'running' }] : change.events
+      for (const events of ownerPages(prefix, tail, budget)) {
         pages++
         if (signal.aborted) return
         count += events.length

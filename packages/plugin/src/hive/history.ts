@@ -16,6 +16,7 @@ export interface GoCodexHistory {
   turn: number
   seq: number
   activeTurnId?: string
+  desktopActivity?: import('../codex/desktop-activity.js').DesktopActivity
   historyOnly?: boolean
   revision?: number
   // Internal index only. Never add native turn identifiers to the Go wire events.
