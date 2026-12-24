@@ -59,6 +59,9 @@ it('publishes only available options and applies the saved tier and effort to th
   const first = phone(ledger)
   const caps = await first.watch()
   expect(caps.models.current).toBe('follow')
+  expect(caps.models.options).toContainEqual(expect.objectContaining({
+    id: 'gpt-test@priority', speedGroup: 'gpt-test', speedLabel: expect.any(String), effortIds: ['low', 'ultra'],
+  }))
   const options = caps.models.options.map(item => item.id)
   expect(options).toEqual(expect.arrayContaining(['follow', 'gpt-test@default', 'gpt-test@priority']))
   expect(options.some(id => id.startsWith('hidden@'))).toBe(false)

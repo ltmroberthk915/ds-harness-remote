@@ -7,7 +7,7 @@ const labels: Record<string, string> = {
 interface Choice { model?: string; effort?: string }
 interface Route {
   id: string; label: string; description: string
-  model: string; tier: string | null; levels: string[]; defaultEffort?: string
+  model: string; tier: string | null; speedLabel: string; levels: string[]; defaultEffort?: string
 }
 type Current = { model?: string; effort?: string }
 
@@ -46,7 +46,7 @@ function routes(raw: unknown) {
       const id = model + '@' + (tier ?? 'default')
       if (options.has(id)) return
       const hint = levels.includes('ultra') ? '支持 Ultra' : levels.includes('max') ? '最高 Max' : '按模型选择强度'
-      options.set(id, { id, model, tier, levels, defaultEffort, label: name + ' · ' + speed,
+      options.set(id, { id, model, tier, speedLabel: speed, levels, defaultEffort, label: name + ' · ' + speed,
         description: (tier ? '加速消耗更多额度' : '标准速度') + ' · ' + hint })
     }
     add(null, '标准')
@@ -144,8 +144,11 @@ export class GoTuning {
     const current = this.observed.get(key)
     const native = current?.model && menu.options.get(current.model + '@default')
     const label = native ? native.model + (current?.effort ? ' · ' + labels[current.effort] : '') : '会话设置'
-    const follow = { id: 'follow', label: '跟随 ' + label, description: '跟随会话。桌面排队请同时选默认强度' }
-    const options = Array.from(menu.options.values(), ({ id, label, description }) => ({ id, label, description }))
+    const defaults = native || menu.options.get(menu.primary + '@default')
+    const follow = { id: 'follow', label: '跟随 ' + label, description: '跟随会话。桌面排队请同时选默认强度',
+      ...(defaults ? { speedGroup: defaults.model, speedLabel: '跟随', effortIds: defaults.levels } : {}) }
+    const options = Array.from(menu.options.values(), ({ id, label, description, model, speedLabel, levels }) =>
+      ({ id, label, description, speedGroup: model, speedLabel, effortIds: levels }))
     // The client's effort list is static until the next attachment. Always
     // recheck the combination on changes and before dispatch.
     if (turn) {
