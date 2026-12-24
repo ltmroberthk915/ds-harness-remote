@@ -39,6 +39,6 @@
     }
   },
   "dependencies": {
-    "ds-harness-remote": "workspace:0.6.12-go.17"
+    "ds-harness-remote": "workspace:0.6.12-go.18"
   }
 }

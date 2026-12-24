@@ -68,13 +68,13 @@ var require_buffer_util = __commonJS({
     "use strict";
     var { EMPTY_BUFFER } = require_constants();
     var FastBuffer = Buffer[Symbol.species];
-    function concat3(list2, totalLength) {
-      if (list2.length === 0) return EMPTY_BUFFER;
-      if (list2.length === 1) return list2[0];
+    function concat3(list3, totalLength) {
+      if (list3.length === 0) return EMPTY_BUFFER;
+      if (list3.length === 1) return list3[0];
       const target3 = Buffer.allocUnsafe(totalLength);
       let offset2 = 0;
-      for (let i = 0; i < list2.length; i++) {
-        const buf = list2[i];
+      for (let i = 0; i < list3.length; i++) {
+        const buf = list3[i];
         target3.set(buf, offset2);
         offset2 += buf.length;
       }
@@ -1860,14 +1860,14 @@ var require_sender = __commonJS({
        * @param {Function} [cb] Callback
        * @private
        */
-      sendFrame(list2, cb) {
-        if (list2.length === 2) {
+      sendFrame(list3, cb) {
+        if (list3.length === 2) {
           this._socket.cork();
-          this._socket.write(list2[0]);
-          this._socket.write(list2[1], cb);
+          this._socket.write(list3[0]);
+          this._socket.write(list3[1], cb);
           this._socket.uncork();
         } else {
-          this._socket.write(list2[0], cb);
+          this._socket.write(list3[0], cb);
         }
       }
     };
@@ -4415,25 +4415,25 @@ var require_dns_packet = __commonJS({
       const oldOffset = offset2;
       const n = str.replace(/^\.|\.$/gm, "");
       if (n.length) {
-        let list2 = [];
+        let list3 = [];
         if (mail) {
           let localPart = "";
           n.split(".").forEach((label) => {
             if (label.endsWith("\\")) {
               localPart += (localPart.length ? "." : "") + label.slice(0, -1);
             } else {
-              if (list2.length === 0 && localPart.length) {
-                list2.push(localPart + "." + label);
+              if (list3.length === 0 && localPart.length) {
+                list3.push(localPart + "." + label);
               } else {
-                list2.push(label);
+                list3.push(label);
               }
             }
           });
         } else {
-          list2 = n.split(".");
+          list3 = n.split(".");
         }
-        for (let i = 0; i < list2.length; i++) {
-          const len = buf.write(list2[i], offset2 + 1);
+        for (let i = 0; i < list3.length; i++) {
+          const len = buf.write(list3[i], offset2 + 1);
           buf[offset2] = len;
           offset2 += len + 1;
         }
@@ -4445,7 +4445,7 @@ var require_dns_packet = __commonJS({
     name2.encode.bytes = 0;
     name2.decode = function(buf, offset2, { mail = false } = {}) {
       if (!offset2) offset2 = 0;
-      const list2 = [];
+      const list3 = [];
       let oldOffset = offset2;
       let totalLength = 0;
       let consumedBytes = 0;
@@ -4470,7 +4470,7 @@ var require_dns_packet = __commonJS({
           if (mail) {
             label = label.replace(/\./g, "\\.");
           }
-          list2.push(label);
+          list3.push(label);
           offset2 += len;
           consumedBytes += jumped ? 0 : len;
         } else if ((len & 192) === 192) {
@@ -4490,7 +4490,7 @@ var require_dns_packet = __commonJS({
         }
       }
       name2.decode.bytes = consumedBytes;
-      return list2.length === 0 ? "." : list2.join(".");
+      return list3.length === 0 ? "." : list3.join(".");
     };
     name2.decode.bytes = 0;
     name2.encodingLength = function(n) {
@@ -5797,21 +5797,21 @@ var require_dns_packet = __commonJS({
       return result;
     };
     exports.streamDecode.bytes = 0;
-    function encodingLengthList(list2, enc) {
+    function encodingLengthList(list3, enc) {
       let len = 0;
-      for (let i = 0; i < list2.length; i++) len += enc.encodingLength(list2[i]);
+      for (let i = 0; i < list3.length; i++) len += enc.encodingLength(list3[i]);
       return len;
     }
-    function encodeList(list2, enc, buf, offset2) {
-      for (let i = 0; i < list2.length; i++) {
-        enc.encode(list2[i], buf, offset2);
+    function encodeList(list3, enc, buf, offset2) {
+      for (let i = 0; i < list3.length; i++) {
+        enc.encode(list3[i], buf, offset2);
         offset2 += enc.encode.bytes;
       }
       return offset2;
     }
-    function decodeList(list2, enc, buf, offset2) {
-      for (let i = 0; i < list2.length; i++) {
-        list2[i] = enc.decode(buf, offset2);
+    function decodeList(list3, enc, buf, offset2) {
+      for (let i = 0; i < list3.length; i++) {
+        list3[i] = enc.decode(buf, offset2);
         offset2 += enc.decode.bytes;
       }
       return offset2;
@@ -9109,8 +9109,8 @@ function serializePacket(sourcePort, destinationPort, verificationTag, chunk) {
 function enumerate3(arr) {
   return arr.map((v, i) => [i, v]);
 }
-function createEventsFromList(list2) {
-  return list2.reduce((acc, cur) => {
+function createEventsFromList(list22) {
+  return list22.reduce((acc, cur) => {
     acc[cur] = new Event2();
     return acc;
   }, {});
@@ -14118,7 +14118,7 @@ var init_lib = __esm({
             group = [];
           }
         };
-        const groupSize = (list2) => 2 + Math.ceil(list2.length * AAC_HBR_AU_HEADER_BITS / 8) + list2.reduce((n, a) => n + a.length, 0);
+        const groupSize = (list22) => 2 + Math.ceil(list22.length * AAC_HBR_AU_HEADER_BITS / 8) + list22.reduce((n, a) => n + a.length, 0);
         aus.forEach((au, i) => {
           if (au.length === 0) {
             throw new Error("AAC AU must not be empty");
@@ -21689,12 +21689,12 @@ var init_lib = __esm({
           return;
         }
         {
-          const list2 = [
+          const list22 = [
             3,
             4
             /* FAILED */
           ];
-          if (this.checkList.find(({ state: state2 }) => !list2.includes(state2))) {
+          if (this.checkList.find(({ state: state2 }) => !list22.includes(state2))) {
             return;
           }
         }
@@ -60907,8 +60907,8 @@ var contributors = {
 function aggregateChecks(schema) {
   const agg = {};
   const def = schema._zod.def;
-  const list2 = schema._zod.traits.has("$ZodCheck") ? [schema, ...def.checks ?? []] : def.checks ?? [];
-  for (const ch of list2)
+  const list3 = schema._zod.traits.has("$ZodCheck") ? [schema, ...def.checks ?? []] : def.checks ?? [];
+  for (const ch of list3)
     contributors[ch._zod.def.check]?.(agg, ch._zod.def);
   const bag = schema._zod.bag;
   if (bag.minimum !== void 0)
@@ -75781,11 +75781,11 @@ Schema.extend("dict", (data2, { inner, sKey }, options, strict) => {
   }
   return [result];
 });
-Schema.extend("tuple", (data2, { list: list2 }, options, strict) => {
+Schema.extend("tuple", (data2, { list: list3 }, options, strict) => {
   if (!Array.isArray(data2)) throw new ValidationError(`expected array but got ${data2}`, options);
-  const result = list2.map((inner, index) => property(data2, index, inner, options));
+  const result = list3.map((inner, index) => property(data2, index, inner, options));
   if (strict) return [result];
-  result.push(...data2.slice(list2.length));
+  result.push(...data2.slice(list3.length));
   return [result];
 });
 function merge2(result, data2) {
@@ -75804,19 +75804,19 @@ Schema.extend("object", (data2, { dict }, options, strict) => {
   if (!strict) merge2(result, data2);
   return [result];
 });
-Schema.extend("union", (data2, { list: list2, toString: toString2 }, options, strict) => {
+Schema.extend("union", (data2, { list: list3, toString: toString2 }, options, strict) => {
   const messages = [];
-  for (const inner of list2) try {
+  for (const inner of list3) try {
     return Schema.resolve(data2, inner, options, strict);
   } catch (error62) {
     messages.push(error62);
   }
   throw new ValidationError(`expected ${toString2()} but got ${JSON.stringify(data2)}`, options);
 });
-Schema.extend("intersect", (data2, { list: list2, toString: toString2 }, options, strict) => {
-  if (!list2.length) return [data2];
+Schema.extend("intersect", (data2, { list: list3, toString: toString2 }, options, strict) => {
+  if (!list3.length) return [data2];
   let result;
-  for (const inner of list2) {
+  for (const inner of list3) {
     const value = Schema.resolve(data2, inner, options, true)[0];
     if (isNullable(value)) continue;
     if (isNullable(result)) result = value;
@@ -75892,19 +75892,19 @@ defineMethod("bitset", ["bits"], () => "bitset");
 defineMethod("function", [], () => "function");
 defineMethod("array", ["inner"], ({ inner }) => `${inner.toString(true)}[]`);
 defineMethod("dict", ["inner", "sKey"], ({ inner, sKey }) => `{ [key: ${sKey.toString()}]: ${inner.toString()} }`);
-defineMethod("tuple", ["list"], ({ list: list2 }) => `[${list2.map((inner) => inner.toString()).join(", ")}]`);
+defineMethod("tuple", ["list"], ({ list: list3 }) => `[${list3.map((inner) => inner.toString()).join(", ")}]`);
 defineMethod("object", ["dict"], ({ dict }) => {
   if (Object.keys(dict).length === 0) return "{}";
   return `{ ${Object.entries(dict).map(([key, inner]) => {
     return `${key}${inner.meta.required ? "" : "?"}: ${inner.toString()}`;
   }).join(", ")} }`;
 });
-defineMethod("union", ["list"], ({ list: list2 }, inline) => {
-  const result = list2.map(({ toString: format }) => format()).join(" | ");
+defineMethod("union", ["list"], ({ list: list3 }, inline) => {
+  const result = list3.map(({ toString: format }) => format()).join(" | ");
   return inline ? `(${result})` : result;
 });
-defineMethod("intersect", ["list"], ({ list: list2 }) => {
-  return `${list2.map((inner) => inner.toString(true)).join(" & ")}`;
+defineMethod("intersect", ["list"], ({ list: list3 }) => {
+  return `${list3.map((inner) => inner.toString(true)).join(" & ")}`;
 });
 defineMethod("transform", [
   "inner",
@@ -76915,7 +76915,7 @@ function parseIpv6(value) {
 }
 
 // packages/plugin/src/version.ts
-var PLUGIN_VERSION = "0.6.12-go.17";
+var PLUGIN_VERSION = "0.6.12-go.18";
 
 // packages/plugin/src/server-api.ts
 var TERMINAL_CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/u;
@@ -82016,14 +82016,14 @@ function projectCodexThread(value) {
   const createdAt = normalizeTimestamp(value.createdAt);
   const updatedAt = normalizeTimestamp(value.updatedAt) || createdAt;
   const model = projectCodexModel(value);
-  const preview = typeof value.preview === "string" && value.preview.trim().length > 0 ? value.preview : firstUserPreview(projectCodexHistory(value));
+  const preview2 = typeof value.preview === "string" && value.preview.trim().length > 0 ? value.preview : firstUserPreview(projectCodexHistory(value));
   return {
     id: `codex:${value.id}`,
     backend: "codex",
     nativeId: value.id,
     ...typeof value.sessionId === "string" ? { sessionTreeId: value.sessionId } : {},
     ...typeof value.name === "string" && value.name.length > 0 ? { title: value.name } : {},
-    ...preview === void 0 ? {} : { preview },
+    ...preview2 === void 0 ? {} : { preview: preview2 },
     ...typeof value.cwd === "string" ? { cwd: value.cwd } : {},
     ...model.model === void 0 ? {} : { model: model.model },
     ...model.reasoningEffort === void 0 ? {} : { reasoningEffort: model.reasoningEffort },
@@ -82106,9 +82106,9 @@ function firstUserPreview(items) {
   for (const item of items) {
     if (item.kind !== "message" || item.role !== "user")
       continue;
-    const preview = item.text?.replace(/\s+/g, " ").trim().slice(0, 160);
-    if (preview)
-      return preview;
+    const preview2 = item.text?.replace(/\s+/g, " ").trim().slice(0, 160);
+    if (preview2)
+      return preview2;
   }
   return void 0;
 }
@@ -83560,11 +83560,11 @@ function publicAttentionItem(item) {
     updatedAt: item.updatedAt
   };
 }
-function publicAttentionSnapshot(hostId, list2) {
+function publicAttentionSnapshot(hostId, list3) {
   return {
     hostId,
-    revision: list2.revision,
-    items: list2.items.map(publicAttentionItem)
+    revision: list3.revision,
+    items: list3.items.map(publicAttentionItem)
   };
 }
 
@@ -87580,7 +87580,7 @@ var AcpPromptCommands = class {
     const line = requiredString(args.line, "command line").trim();
     const permissionMatch = /^\/permission(?:\s+([\s\S]*))?$/u.exec(line);
     if (permissionMatch !== null) {
-      if ([args.attachments, args.images].some((list2) => list2 !== void 0 && (!Array.isArray(list2) || list2.length > 0))) {
+      if ([args.attachments, args.images].some((list3) => list3 !== void 0 && (!Array.isArray(list3) || list3.length > 0))) {
         throw new Error("ACP permission commands do not accept attachments.");
       }
       return this.executePermissionCommand(sessionId, permissionMatch[1] ?? "", signal);
@@ -93303,7 +93303,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     const match = /^\/permission(?:\s+([\s\S]*))?$/u.exec(line);
     if (match === null) return void 0;
     const commandId = `codex-permission:${++this.commandSeq}`;
-    if (lists.some((list2) => list2.length > 0)) return {
+    if (lists.some((list3) => list3.length > 0)) return {
       commandId,
       result: { kind: "error", text: "CodeX Remote permission commands do not accept attachments." }
     };
@@ -97687,8 +97687,8 @@ function collectProbeableStunUrls(iceServers) {
   const urls = [];
   const seen = /* @__PURE__ */ new Set();
   for (const server of iceServers) {
-    const list2 = Array.isArray(server.urls) ? server.urls : [server.urls];
-    for (const url2 of list2) {
+    const list3 = Array.isArray(server.urls) ? server.urls : [server.urls];
+    for (const url2 of list3) {
       const trimmed = url2.trim();
       const parsed = parseStunServerUrl(trimmed);
       if (seen.has(trimmed) || parsed === void 0 || parsed.ipv6) continue;
@@ -98860,9 +98860,9 @@ async function initializeCleanDefaultIdentityDirectory(options) {
 async function assertOwnedRemoteStorage(root2, options = {}) {
   let failureCode = "STORAGE_CONFLICT";
   const rejected = (code = failureCode, entryNames) => {
-    const list2 = entryNames === void 0 ? [] : typeof entryNames === "string" ? [entryNames] : entryNames;
+    const list3 = entryNames === void 0 ? [] : typeof entryNames === "string" ? [entryNames] : entryNames;
     return new IdentityInvalidError(
-      list2.length === 0 ? STORAGE_CONFLICT_MESSAGE : `${STORAGE_CONFLICT_MESSAGE}${formatUnexpectedEntriesSuffix(list2)}`,
+      list3.length === 0 ? STORAGE_CONFLICT_MESSAGE : `${STORAGE_CONFLICT_MESSAGE}${formatUnexpectedEntriesSuffix(list3)}`,
       code
     );
   };
@@ -106095,9 +106095,9 @@ var ClientModeRuntime = class {
     };
   }
   async closePreview() {
-    const preview = this.preview;
+    const preview2 = this.preview;
     this.preview = void 0;
-    await preview?.close();
+    await preview2?.close();
   }
   /** Observe only the existing borrower lease; never dial or select a workspace. */
   async modelShareConnection(hostId, includeDetails = false) {
@@ -112733,6 +112733,87 @@ function findImageBlock(value, attachmentId) {
   return void 0;
 }
 
+// packages/plugin/src/codex/go-native-queue.ts
+var maxPending = 8;
+function identified(value) {
+  return isRecord16(value) && typeof value.id === "string" && !!value.id.trim() && value.id.length <= 256 && typeof value.clientUserMessageId === "string" && !!value.clientUserMessageId.trim() && value.clientUserMessageId.length <= 256;
+}
+async function list2(call2, limit) {
+  const page = await call2("thread/queue/list", { limit });
+  if (!isRecord16(page) || !Array.isArray(page.data) || page.data.length > limit || page.nextCursor != null || !page.data.every(identified)) return;
+  const rows = page.data;
+  if (new Set(rows.map((row) => row.id)).size !== rows.length || new Set(rows.map((row) => row.clientUserMessageId)).size !== rows.length) return;
+  return rows;
+}
+function preview(row) {
+  let text = "";
+  let imageCount = 0;
+  for (const block of Array.isArray(row.input) ? row.input : []) {
+    if (!isRecord16(block)) continue;
+    if (block.type === "image" || block.type === "localImage") imageCount++;
+    if (block.type === "text" && typeof block.text === "string" && text.length < 512) {
+      text = (text + (text ? "\n" : "") + block.text.slice(0, 512)).slice(0, 512);
+    }
+  }
+  text = text.replace(/data:image\/\S+/gi, "[image]").replace(/[\ud800-\udbff]$/, "");
+  return { clientId: row.clientUserMessageId, text, imageCount };
+}
+var GoNativeQueue = class {
+  receipts = /* @__PURE__ */ new Map();
+  clear() {
+    this.receipts.clear();
+  }
+  owns(device, threadId, ledger, row) {
+    const receipt = this.receipts.get(row.clientUserMessageId);
+    return receipt?.device === device && receipt.threadId === threadId && receipt.id === row.id && ledger.get(row.clientUserMessageId) === row.id;
+  }
+  async add(call2, device, threadId, clientUserMessageId, input4, ledger, onReceipt) {
+    const rows = await list2(call2, ledger ? maxPending : 2);
+    if (!rows) return false;
+    if (rows.length && !ledger && !onReceipt) {
+      const prior = this.receipts.get(clientUserMessageId);
+      const only = rows.length === 1 ? rows[0] : void 0;
+      return only?.clientUserMessageId === clientUserMessageId && (!prior || prior.device === device && prior.threadId === threadId && prior.id === only.id);
+    }
+    if (rows.some((row2) => !ledger || !this.owns(device, threadId, ledger, row2))) return false;
+    const previous = rows.find((row2) => row2.clientUserMessageId === clientUserMessageId);
+    if (previous) {
+      onReceipt?.(previous.id);
+      return true;
+    }
+    if (rows.length >= maxPending || this.receipts.has(clientUserMessageId) || ledger?.has(clientUserMessageId)) return false;
+    setBoundedLru(this.receipts, clientUserMessageId, { device, threadId }, 1024);
+    const result = await call2("thread/queue/add", { clientUserMessageId, input: input4 });
+    const row = isRecord16(result) ? result.queuedSubmission : void 0;
+    if (!identified(row) || row.clientUserMessageId !== clientUserMessageId || rows.some((item) => item.id === row.id)) {
+      throw new Error("Unconfirmed queue receipt");
+    }
+    setBoundedLru(this.receipts, clientUserMessageId, { device, threadId, id: row.id }, 1024);
+    onReceipt?.(row.id);
+    return true;
+  }
+  async inspect(call2, device, threadId, ledger, remove) {
+    const owned = (row) => this.owns(device, threadId, ledger, row);
+    const id7 = remove !== void 0 ? ledger.get(remove) : void 0;
+    if (remove !== void 0 && (!id7 || !owned({ id: id7, clientUserMessageId: remove }))) return;
+    if (!Array.from(ledger).some(([clientUserMessageId, id8]) => owned({ clientUserMessageId, id: id8 }))) return { items: [] };
+    const rows = await list2(call2, 64);
+    if (!rows) return;
+    const visible2 = rows.filter(owned);
+    if (remove === void 0) return { items: visible2.map(preview) };
+    const item = visible2.find((row) => row.clientUserMessageId === remove && row.id === id7);
+    if (!item) return { items: visible2.map(preview), deleted: false };
+    const receipt = this.receipts.get(remove);
+    if (!receipt || receipt.removing) return;
+    receipt.removing = true;
+    const result = await call2("thread/queue/delete", { queuedSubmissionId: item.id });
+    if (!isRecord16(result) || typeof result.deleted !== "boolean") throw new Error("Unconfirmed deletion");
+    const after = await list2(call2, 64);
+    if (!after || result.deleted && after.some((row) => row.id === item.id)) throw new Error("Unconfirmed deletion");
+    return { items: after.filter(owned).map(preview), deleted: result.deleted };
+  }
+};
+
 // packages/plugin/src/hive/go-tuning.ts
 var strengths = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"];
 var labels2 = {
@@ -112780,6 +112861,7 @@ function routes(raw) {
         id: id7,
         model,
         tier,
+        speedLabel: speed,
         levels: levels2,
         defaultEffort,
         label: name2 + " \xB7 " + speed,
@@ -112805,8 +112887,8 @@ function liveTurnPatch(catalog, model, pick3) {
   }
 }
 var GoTuning = class {
-  constructor(list2, choices, device) {
-    this.list = list2;
+  constructor(list3, choices, device) {
+    this.list = list3;
     this.choices = choices;
     this.device = device;
   }
@@ -112872,8 +112954,14 @@ var GoTuning = class {
     const current = this.observed.get(key);
     const native = current?.model && menu.options.get(current.model + "@default");
     const label = native ? native.model + (current?.effort ? " \xB7 " + labels2[current.effort] : "") : "\u4F1A\u8BDD\u8BBE\u7F6E";
-    const follow = { id: "follow", label: "\u8DDF\u968F " + label, description: "\u8DDF\u968F\u4F1A\u8BDD\u3002\u684C\u9762\u6392\u961F\u8BF7\u540C\u65F6\u9009\u9ED8\u8BA4\u5F3A\u5EA6" };
-    const options = Array.from(menu.options.values(), ({ id: id7, label: label2, description }) => ({ id: id7, label: label2, description }));
+    const defaults = native || menu.options.get(menu.primary + "@default");
+    const follow = {
+      id: "follow",
+      label: "\u8DDF\u968F " + label,
+      description: "\u8DDF\u968F\u4F1A\u8BDD\u3002\u684C\u9762\u6392\u961F\u8BF7\u540C\u65F6\u9009\u9ED8\u8BA4\u5F3A\u5EA6",
+      ...defaults ? { speedGroup: defaults.model, speedLabel: "\u8DDF\u968F", effortIds: defaults.levels } : {}
+    };
+    const options = Array.from(menu.options.values(), ({ id: id7, label: label2, description, model, speedLabel, levels: levels3 }) => ({ id: id7, label: label2, description, speedGroup: model, speedLabel, effortIds: levels3 }));
     if (turn) {
       follow.description = "\u5171\u4EAB\u670D\u52A1\u4EC5\u8C03\u672C\u8F6E\u540E\u7EED\u6B65\u9AA4\uFF0C\u684C\u9762\u72EC\u5360\u65F6\u4E0D\u53EF\u8C03";
       for (const option of options) option.description = "\u4EC5\u9650\u5171\u4EAB\u670D\u52A1\u5F53\u524D\u6A21\u578B \xB7 " + option.description;
@@ -112913,8 +113001,16 @@ var GoTuning = class {
 // packages/plugin/src/codex/shared-proxy.ts
 import { Buffer as Buffer4 } from "node:buffer";
 import { Duplex } from "node:stream";
-var methods2 = /* @__PURE__ */ new Set(["thread/loaded/list", "thread/read", "thread/turns/list", "model/list", "turn/settings/update"]);
+var methods2 = /* @__PURE__ */ new Set(["thread/loaded/list", "thread/read", "thread/turns/list", "model/list", "turn/settings/update", "turn/steer"]);
 var fields = /* @__PURE__ */ new Set(["threadId", "turnId", "effort", "serviceTier"]);
+var steer = external_exports.object({
+  threadId: external_exports.string().min(1).max(256),
+  expectedTurnId: external_exports.string().min(1).max(256),
+  input: external_exports.array(external_exports.union([
+    external_exports.object({ type: external_exports.literal("text"), text: external_exports.string().min(1).max(64 * 1024), text_elements: external_exports.tuple([]) }).strict(),
+    external_exports.object({ type: external_exports.literal("image"), url: external_exports.string().refine((url2) => /^data:image\/(?:png|jpeg|webp);base64,/.test(url2) && isCanonicalBase64(url2.slice(url2.indexOf(",") + 1))) }).strict()
+  ])).min(1).max(5)
+}).strict();
 var SharedRejection = class extends Error {
 };
 var unavailable = () => new Error("Shared Codex proxy unavailable");
@@ -112944,7 +113040,9 @@ async function withSharedProxy(binary, run2) {
     if (stopped || ws?.readyState !== import_websocket.default.OPEN || next >= 64 || pending.size >= 4) throw unavailable();
     const id7 = ++next;
     const payload = JSON.stringify({ id: id7, method, params });
-    if (Buffer4.byteLength(payload) > 16 * 1024) throw unavailable();
+    if (Buffer4.byteLength(payload) > (method === "turn/steer" ? 2 * 1024 * 1024 : 16 * 1024)) {
+      throw new SharedRejection("Shared request too large");
+    }
     return new Promise((resolve14, reject) => {
       pending.set(id7, { resolve: resolve14, reject });
       try {
@@ -112958,6 +113056,12 @@ async function withSharedProxy(binary, run2) {
   };
   const call2 = async (method, params) => {
     if (!methods2.has(method)) throw new Error("Unsupported shared Codex operation");
+    if (method === "turn/steer") {
+      const parsed = steer.safeParse(params);
+      if (written || !parsed.success) throw new SharedRejection("Invalid shared Codex input");
+      written = true;
+      return request2(method, parsed.data);
+    }
     if (method === "turn/settings/update") {
       if (written || typeof params.threadId !== "string" || typeof params.turnId !== "string" || Object.keys(params).length !== 3 || Object.keys(params).some((field) => !fields.has(field))) throw new Error("Invalid shared Codex settings");
       written = true;
@@ -113047,8 +113151,166 @@ async function withSharedProxy(binary, run2) {
   }
 }
 
+// packages/plugin/src/codex/method-policy.ts
+var id4 = external_exports.string().min(1).max(256);
+var cursor2 = external_exports.string().min(1).max(4096).nullable().optional();
+var goalObjective = external_exports.string().trim().min(1).max(64 * 1024);
+var goalStatus = external_exports.enum(["active", "paused", "blocked", "usageLimited", "budgetLimited", "complete"]);
+var codexThreadGoal = external_exports.object({
+  threadId: id4,
+  objective: external_exports.string().max(64 * 1024),
+  status: goalStatus,
+  tokenBudget: external_exports.number().int().nullable().optional(),
+  tokensUsed: external_exports.number().int().nonnegative(),
+  timeUsedSeconds: external_exports.number().int().nonnegative(),
+  createdAt: external_exports.number().int(),
+  updatedAt: external_exports.number().int()
+});
+var textInput = external_exports.object({
+  type: external_exports.literal("text"),
+  text: external_exports.string().min(1).max(256 * 1024)
+}).strict();
+var imageMediaType = external_exports.enum(["image/png", "image/jpeg", "image/webp", "image/gif"]);
+var canonicalBase64 = external_exports.string().min(4).max(288 * 1024 * 1024).refine(isCanonicalBase64, {
+  message: "Image data must use canonical base64."
+});
+var imageInput = external_exports.object({
+  type: external_exports.literal("image"),
+  mediaType: imageMediaType,
+  data: canonicalBase64
+}).strict();
+var input3 = external_exports.array(external_exports.union([textInput, imageInput])).min(1).max(16);
+var permissionPreset = external_exports.enum(["workspace-write", "danger-full-access"]);
+var projectRoot = external_exports.object({
+  path: external_exports.string().min(1).max(4096)
+}).strict();
+var turnWindow = external_exports.union([
+  external_exports.number().int().min(1).max(CODEX_HISTORY_PAGE_MAX_MESSAGES),
+  external_exports.object({
+    minMessages: external_exports.number().int().min(1).max(CODEX_HISTORY_PAGE_MAX_MESSAGES).optional(),
+    minTurns: external_exports.number().int().min(1).max(CODEX_HISTORY_PAGE_MAX_MESSAGES).optional()
+  }).strict().refine(
+    (value) => value.minMessages !== void 0 || value.minTurns !== void 0,
+    { message: "turnWindow requires minMessages or minTurns." }
+  )
+]);
+var schemas2 = {
+  "account/read": external_exports.object({ refreshToken: external_exports.literal(false).optional() }).strict(),
+  "model/list": external_exports.object({
+    cursor: cursor2,
+    limit: external_exports.number().int().min(1).max(100).optional(),
+    includeHidden: external_exports.boolean().optional()
+  }).strict(),
+  "project/list": external_exports.object({
+    cursor: cursor2,
+    limit: external_exports.number().int().min(1).max(100).optional()
+  }).strict(),
+  "project/update": external_exports.object({ projectId: id4, name: external_exports.string().trim().min(1).max(256) }).strict(),
+  "project/move": external_exports.object({ projectId: id4, beforeProjectId: id4.nullable() }).strict(),
+  "project/delete": external_exports.object({ projectId: id4 }).strict(),
+  "project/create": external_exports.object({
+    name: external_exports.string().trim().min(1).max(256),
+    roots: external_exports.array(projectRoot).length(1),
+    idempotencyKey: external_exports.string().min(16).max(256)
+  }).strict(),
+  "thread/list": external_exports.object({
+    cursor: cursor2,
+    limit: external_exports.number().int().min(1).max(100).optional(),
+    sortKey: external_exports.enum(["created_at", "updated_at", "recency_at"]).optional(),
+    sortDirection: external_exports.enum(["asc", "desc"]).optional(),
+    modelProviders: external_exports.array(external_exports.string().min(1).max(128)).max(32).nullable().optional(),
+    sourceKinds: external_exports.array(external_exports.enum(["cli", "vscode", "exec", "appServer", "unknown"])).max(8).optional(),
+    archived: external_exports.boolean().optional(),
+    isPinned: external_exports.boolean().optional(),
+    cwd: external_exports.union([external_exports.string().min(1).max(4096), external_exports.array(external_exports.string().min(1).max(4096)).min(1).max(32)]).optional(),
+    useStateDbOnly: external_exports.boolean().optional(),
+    searchTerm: external_exports.string().max(1024).optional()
+  }).strict(),
+  "thread/read": external_exports.object({ threadId: id4, includeTurns: external_exports.boolean().optional() }).strict(),
+  "dsh/sessionHistory": external_exports.object({
+    threadId: id4,
+    beforeSeq: external_exports.number().int().nonnegative().optional(),
+    throughSeq: external_exports.number().int().min(-1).optional(),
+    maxMessages: external_exports.number().int().min(1).max(CODEX_HISTORY_PAGE_MAX_MESSAGES).optional(),
+    turnWindow: turnWindow.optional()
+  }).strict(),
+  "dsh/sessionAttachment": external_exports.object({
+    threadId: id4,
+    attachmentId: id4
+  }).strict(),
+  "dsh/directoryList": external_exports.object({
+    path: external_exports.string().min(1).max(4096)
+  }).strict(),
+  "thread/start": external_exports.object({
+    cwd: external_exports.string().min(1).max(4096),
+    model: external_exports.string().min(1).max(128).optional(),
+    personality: external_exports.string().min(1).max(64).optional(),
+    permissionPreset: permissionPreset.optional()
+  }).strict(),
+  "thread/resume": external_exports.object({
+    threadId: id4,
+    model: external_exports.string().min(1).max(128).optional(),
+    permissionPreset: permissionPreset.optional()
+  }).strict(),
+  "thread/fork": external_exports.object({
+    threadId: id4,
+    lastTurnId: id4.optional(),
+    permissionPreset: permissionPreset.optional()
+  }).strict(),
+  "thread/name/set": external_exports.object({ threadId: id4, name: external_exports.string().trim().min(1).max(256) }).strict(),
+  "thread/goal/get": external_exports.object({ threadId: id4 }).strict(),
+  "thread/goal/set": external_exports.object({
+    threadId: id4,
+    objective: goalObjective.optional(),
+    status: external_exports.enum(["active", "paused"]).optional(),
+    origin: external_exports.literal("user")
+  }).strict().refine((params) => params.objective !== void 0 || params.status !== void 0),
+  "thread/goal/clear": external_exports.object({ threadId: id4, origin: external_exports.literal("user") }).strict(),
+  "thread/archive": external_exports.object({ threadId: id4 }).strict(),
+  "thread/unarchive": external_exports.object({ threadId: id4 }).strict(),
+  "thread/unsubscribe": external_exports.object({ threadId: id4 }).strict(),
+  "turn/start": external_exports.object({
+    threadId: id4,
+    input: input3,
+    model: external_exports.string().min(1).max(128).optional(),
+    effort: external_exports.enum(["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]).optional(),
+    summary: external_exports.enum(["auto", "concise", "detailed", "none"]).optional(),
+    personality: external_exports.string().min(1).max(64).optional(),
+    permissionPreset: permissionPreset.optional()
+  }).strict(),
+  "turn/steer": external_exports.object({ threadId: id4, input: input3, expectedTurnId: id4 }).strict(),
+  "turn/interrupt": external_exports.object({ threadId: id4, turnId: id4 }).strict()
+};
+var CODEX_APP_ALLOWLIST = Object.freeze(Object.keys(schemas2));
+function parseCodexCall(method, params) {
+  if (!Object.prototype.hasOwnProperty.call(schemas2, method)) {
+    throw new RpcError("METHOD_NOT_ALLOWED", "The requested Codex method is not available over Remote.");
+  }
+  const schema = schemas2[method];
+  const parsed = schema.safeParse(params);
+  if (!parsed.success) throw new RpcError("INVALID_MESSAGE", "The CodeX call parameters are invalid.");
+  return { method, params: parsed.data };
+}
+function threadIdFromParams(params) {
+  return typeof params.threadId === "string" ? params.threadId : void 0;
+}
+
 // packages/plugin/src/codex/shared-turn.ts
-async function applySharedTurn(binary, target3, pick3, current, connect4 = withSharedProxy) {
+function applySharedTurn(binary, target3, pick3, current, connect4 = withSharedProxy) {
+  return mutateSharedTurn(binary, target3, { pick: pick3 }, current, connect4);
+}
+async function steerSharedTurn(binary, target3, input4, current, connect4 = withSharedProxy) {
+  let blocks;
+  try {
+    const parsed = parseCodexCall("turn/steer", { threadId: target3.threadId, expectedTurnId: target3.turnId, input: input4 });
+    blocks = mapCodexImageInputs(parsed.params).input;
+  } catch {
+    return "unavailable";
+  }
+  const normalized = blocks.map((block) => block.type === "text" ? { type: "text", text: block.text, text_elements: [] } : { type: "image", url: block.url });
+  return mutateSharedTurn(binary, target3, { input: normalized }, current, connect4);
+}
+async function mutateSharedTurn(binary, target3, action, current, connect4) {
   let sent = false;
   const { threadId, turnId, cwd: cwd2, path, model } = target3;
   try {
@@ -113063,9 +113325,8 @@ async function applySharedTurn(binary, target3, pick3, current, connect4 = withS
         if (i >= 9 || typeof page.nextCursor !== "string" || !page.nextCursor || page.nextCursor === cursor3) return "unavailable";
         cursor3 = page.nextCursor;
       }
-      const catalog = await call2("model/list", { limit: 100, includeHidden: false });
-      const patch = liveTurnPatch(catalog, model, pick3);
-      if (!patch || !current()) return "unavailable";
+      const patch = "pick" in action ? liveTurnPatch(await call2("model/list", { limit: 100, includeHidden: false }), model, action.pick) : void 0;
+      if ("pick" in action && !patch || !current()) return "unavailable";
       const row = record5(record5(await call2("thread/read", { threadId, includeTurns: false })).thread);
       const status2 = record5(row.status);
       if (!current() || row.id !== threadId || row.cwd !== cwd2 || row.path !== path || row.model !== model || row.archived === true || row.readOnly === true || row.historyOnly === true || row.canAcceptDirectInput === false || status2.type !== "active" || !Array.isArray(status2.activeFlags) || status2.activeFlags.length) return "unavailable";
@@ -113073,6 +113334,10 @@ async function applySharedTurn(binary, target3, pick3, current, connect4 = withS
       const latest = record5(array2(recent.data)[0]);
       if (!current() || latest.id !== turnId || latest.status !== "inProgress") return "unavailable";
       sent = true;
+      if ("input" in action) {
+        const result2 = record5(await call2("turn/steer", { threadId, expectedTurnId: turnId, input: action.input }));
+        return result2.turnId === turnId && current() ? "applied" : "unknown";
+      }
       const result = record5(await call2("turn/settings/update", { threadId, turnId, ...patch }));
       if (result.status === "targetUnavailable") return "unavailable";
       return result.status === "applied" && current() ? "applied" : "unknown";
@@ -114632,8 +114897,8 @@ async function filterThreadListByWorkspaceAuthority(result, authority, includePr
     data: records.flatMap((thread, index) => {
       if (allowedFlags[index]) return [thread];
       if (!includeProjectless || !isHomeHistory(thread)) return [];
-      const { id: id7, name: name2, preview, updatedAt } = thread;
-      return [{ id: id7, name: name2, preview, updatedAt, historyOnly: true }];
+      const { id: id7, name: name2, preview: preview2, updatedAt } = thread;
+      return [{ id: id7, name: name2, preview: preview2, updatedAt, historyOnly: true }];
     })
   };
 }
@@ -115044,150 +115309,6 @@ function boundedText2(events, limit) {
   return { events: events.slice(start), hasEarlier: start > 0 };
 }
 
-// packages/plugin/src/codex/method-policy.ts
-var id4 = external_exports.string().min(1).max(256);
-var cursor2 = external_exports.string().min(1).max(4096).nullable().optional();
-var goalObjective = external_exports.string().trim().min(1).max(64 * 1024);
-var goalStatus = external_exports.enum(["active", "paused", "blocked", "usageLimited", "budgetLimited", "complete"]);
-var codexThreadGoal = external_exports.object({
-  threadId: id4,
-  objective: external_exports.string().max(64 * 1024),
-  status: goalStatus,
-  tokenBudget: external_exports.number().int().nullable().optional(),
-  tokensUsed: external_exports.number().int().nonnegative(),
-  timeUsedSeconds: external_exports.number().int().nonnegative(),
-  createdAt: external_exports.number().int(),
-  updatedAt: external_exports.number().int()
-});
-var textInput = external_exports.object({
-  type: external_exports.literal("text"),
-  text: external_exports.string().min(1).max(256 * 1024)
-}).strict();
-var imageMediaType = external_exports.enum(["image/png", "image/jpeg", "image/webp", "image/gif"]);
-var canonicalBase64 = external_exports.string().min(4).max(288 * 1024 * 1024).refine(isCanonicalBase64, {
-  message: "Image data must use canonical base64."
-});
-var imageInput = external_exports.object({
-  type: external_exports.literal("image"),
-  mediaType: imageMediaType,
-  data: canonicalBase64
-}).strict();
-var input3 = external_exports.array(external_exports.union([textInput, imageInput])).min(1).max(16);
-var permissionPreset = external_exports.enum(["workspace-write", "danger-full-access"]);
-var projectRoot = external_exports.object({
-  path: external_exports.string().min(1).max(4096)
-}).strict();
-var turnWindow = external_exports.union([
-  external_exports.number().int().min(1).max(CODEX_HISTORY_PAGE_MAX_MESSAGES),
-  external_exports.object({
-    minMessages: external_exports.number().int().min(1).max(CODEX_HISTORY_PAGE_MAX_MESSAGES).optional(),
-    minTurns: external_exports.number().int().min(1).max(CODEX_HISTORY_PAGE_MAX_MESSAGES).optional()
-  }).strict().refine(
-    (value) => value.minMessages !== void 0 || value.minTurns !== void 0,
-    { message: "turnWindow requires minMessages or minTurns." }
-  )
-]);
-var schemas2 = {
-  "account/read": external_exports.object({ refreshToken: external_exports.literal(false).optional() }).strict(),
-  "model/list": external_exports.object({
-    cursor: cursor2,
-    limit: external_exports.number().int().min(1).max(100).optional(),
-    includeHidden: external_exports.boolean().optional()
-  }).strict(),
-  "project/list": external_exports.object({
-    cursor: cursor2,
-    limit: external_exports.number().int().min(1).max(100).optional()
-  }).strict(),
-  "project/update": external_exports.object({ projectId: id4, name: external_exports.string().trim().min(1).max(256) }).strict(),
-  "project/move": external_exports.object({ projectId: id4, beforeProjectId: id4.nullable() }).strict(),
-  "project/delete": external_exports.object({ projectId: id4 }).strict(),
-  "project/create": external_exports.object({
-    name: external_exports.string().trim().min(1).max(256),
-    roots: external_exports.array(projectRoot).length(1),
-    idempotencyKey: external_exports.string().min(16).max(256)
-  }).strict(),
-  "thread/list": external_exports.object({
-    cursor: cursor2,
-    limit: external_exports.number().int().min(1).max(100).optional(),
-    sortKey: external_exports.enum(["created_at", "updated_at", "recency_at"]).optional(),
-    sortDirection: external_exports.enum(["asc", "desc"]).optional(),
-    modelProviders: external_exports.array(external_exports.string().min(1).max(128)).max(32).nullable().optional(),
-    sourceKinds: external_exports.array(external_exports.enum(["cli", "vscode", "exec", "appServer", "unknown"])).max(8).optional(),
-    archived: external_exports.boolean().optional(),
-    isPinned: external_exports.boolean().optional(),
-    cwd: external_exports.union([external_exports.string().min(1).max(4096), external_exports.array(external_exports.string().min(1).max(4096)).min(1).max(32)]).optional(),
-    useStateDbOnly: external_exports.boolean().optional(),
-    searchTerm: external_exports.string().max(1024).optional()
-  }).strict(),
-  "thread/read": external_exports.object({ threadId: id4, includeTurns: external_exports.boolean().optional() }).strict(),
-  "dsh/sessionHistory": external_exports.object({
-    threadId: id4,
-    beforeSeq: external_exports.number().int().nonnegative().optional(),
-    throughSeq: external_exports.number().int().min(-1).optional(),
-    maxMessages: external_exports.number().int().min(1).max(CODEX_HISTORY_PAGE_MAX_MESSAGES).optional(),
-    turnWindow: turnWindow.optional()
-  }).strict(),
-  "dsh/sessionAttachment": external_exports.object({
-    threadId: id4,
-    attachmentId: id4
-  }).strict(),
-  "dsh/directoryList": external_exports.object({
-    path: external_exports.string().min(1).max(4096)
-  }).strict(),
-  "thread/start": external_exports.object({
-    cwd: external_exports.string().min(1).max(4096),
-    model: external_exports.string().min(1).max(128).optional(),
-    personality: external_exports.string().min(1).max(64).optional(),
-    permissionPreset: permissionPreset.optional()
-  }).strict(),
-  "thread/resume": external_exports.object({
-    threadId: id4,
-    model: external_exports.string().min(1).max(128).optional(),
-    permissionPreset: permissionPreset.optional()
-  }).strict(),
-  "thread/fork": external_exports.object({
-    threadId: id4,
-    lastTurnId: id4.optional(),
-    permissionPreset: permissionPreset.optional()
-  }).strict(),
-  "thread/name/set": external_exports.object({ threadId: id4, name: external_exports.string().trim().min(1).max(256) }).strict(),
-  "thread/goal/get": external_exports.object({ threadId: id4 }).strict(),
-  "thread/goal/set": external_exports.object({
-    threadId: id4,
-    objective: goalObjective.optional(),
-    status: external_exports.enum(["active", "paused"]).optional(),
-    origin: external_exports.literal("user")
-  }).strict().refine((params) => params.objective !== void 0 || params.status !== void 0),
-  "thread/goal/clear": external_exports.object({ threadId: id4, origin: external_exports.literal("user") }).strict(),
-  "thread/archive": external_exports.object({ threadId: id4 }).strict(),
-  "thread/unarchive": external_exports.object({ threadId: id4 }).strict(),
-  "thread/unsubscribe": external_exports.object({ threadId: id4 }).strict(),
-  "turn/start": external_exports.object({
-    threadId: id4,
-    input: input3,
-    model: external_exports.string().min(1).max(128).optional(),
-    effort: external_exports.enum(["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]).optional(),
-    summary: external_exports.enum(["auto", "concise", "detailed", "none"]).optional(),
-    personality: external_exports.string().min(1).max(64).optional(),
-    permissionPreset: permissionPreset.optional()
-  }).strict(),
-  "turn/steer": external_exports.object({ threadId: id4, input: input3, expectedTurnId: id4 }).strict(),
-  "turn/interrupt": external_exports.object({ threadId: id4, turnId: id4 }).strict()
-};
-var CODEX_APP_ALLOWLIST = Object.freeze(Object.keys(schemas2));
-function parseCodexCall(method, params) {
-  if (!Object.prototype.hasOwnProperty.call(schemas2, method)) {
-    throw new RpcError("METHOD_NOT_ALLOWED", "The requested Codex method is not available over Remote.");
-  }
-  const schema = schemas2[method];
-  const parsed = schema.safeParse(params);
-  if (!parsed.success) throw new RpcError("INVALID_MESSAGE", "The CodeX call parameters are invalid.");
-  return { method, params: parsed.data };
-}
-function threadIdFromParams(params) {
-  return typeof params.threadId === "string" ? params.threadId : void 0;
-}
-
 // packages/plugin/src/image-frame.ts
 import { randomUUID as randomUUID16 } from "node:crypto";
 import { Buffer as Buffer5 } from "node:buffer";
@@ -115570,11 +115691,11 @@ function toolValue(value, budget) {
       const blocks = child.flatMap((block) => {
         if (object3(block) && block.type === "image") return [{ ...block }];
         if (object3(block) && (block.type === "tool-call" || block.type === "tool-result")) return [toolValue(block, budget)];
-        const preview = object3(block) ? block.text ?? block : block;
-        const round = typeof preview === "string" && preview.length > LIMIT && previews >= 2 ? preservedRound(preview, budget) : void 0;
+        const preview2 = object3(block) ? block.text ?? block : block;
+        const round = typeof preview2 === "string" && preview2.length > LIMIT && previews >= 2 ? preservedRound(preview2, budget) : void 0;
         if (round?.preserved) return [{ type: "text", text: round.text }];
         if (previews++ >= 2) return [];
-        return [{ type: "text", text: summary2(preview, budget) }];
+        return [{ type: "text", text: summary2(preview2, budget) }];
       });
       if (child.some((block) => object3(block) && block.isError === true) && object3(blocks[0])) blocks[0].isError = true;
       result[key] = blocks;
@@ -115722,8 +115843,8 @@ async function previewCall(peer, input4, invoke) {
       remoteDetail: { threadId: params.threadId, detailId: id7 }
     } } };
   });
-  const preview = { ...result, records };
-  if (size(preview) > 2 * 1024 * 1024) throw new RpcError("RESPONSE_TOO_LARGE", "History requires chunked transfer.");
+  const preview2 = { ...result, records };
+  if (size(preview2) > 2 * 1024 * 1024) throw new RpcError("RESPONSE_TOO_LARGE", "History requires chunked transfer.");
   let cachedBytes = [...cache.values()].reduce((n, value) => n + value.bytes, 0);
   while (cache.size + pending.size > 64 || cachedBytes + pendingBytes > MAX_CACHE) {
     const oldest = cache.keys().next().value;
@@ -115731,7 +115852,7 @@ async function previewCall(peer, input4, invoke) {
     cache.delete(oldest);
   }
   for (const [id7, detail] of pending) cache.set(id7, detail);
-  return preview;
+  return preview2;
 }
 
 // packages/plugin/src/virtual-peer-transfer.ts
@@ -116000,6 +116121,10 @@ var CodexPeerBridge = class {
     this.requireOpen();
     return this.domain.tuneHiveTurn(this.context.connectionId, this, threadId, cwd2, turnId, pick3, current);
   }
+  async steerHiveTurn(threadId, cwd2, turnId, input4, current) {
+    this.requireOpen();
+    return this.domain.steerHiveTurn(this.context.connectionId, this, threadId, cwd2, turnId, input4, current);
+  }
   async hiveModels() {
     this.requireOpen();
     return this.callDomain({ method: "model/list", params: { limit: 100, includeHidden: false } }, false);
@@ -116032,7 +116157,7 @@ var CodexPeerBridge = class {
     this.requireOpen();
     return image;
   }
-  async enqueueHivePrompt(threadId, cwd2, clientUserMessageId, input4, current) {
+  async enqueueHivePrompt(threadId, cwd2, clientUserMessageId, input4, current, ledger, onReceipt) {
     if (this.closed) return false;
     return this.domain.enqueueHivePrompt(
       this.context.connectionId,
@@ -116041,8 +116166,14 @@ var CodexPeerBridge = class {
       cwd2,
       clientUserMessageId,
       input4,
-      () => !this.closed && current()
+      () => !this.closed && current(),
+      ledger,
+      onReceipt
     );
+  }
+  async hiveQueue(threadId, cwd2, ledger, current, remove) {
+    if (this.closed) return;
+    return this.domain.hiveQueue(this.context.connectionId, this, threadId, cwd2, ledger, () => !this.closed && current(), remove);
   }
   async readHiveHistory(threadId, cwd2, limit, prepareResume = false, pictures) {
     this.requireOpen();
@@ -120021,6 +120152,7 @@ var CodexRemoteDomain = class {
   inboundChains = /* @__PURE__ */ new Map();
   activeBinary;
   hiveQueueWrites = /* @__PURE__ */ new Set();
+  nativeQueue = new GoNativeQueue();
   pendingRequestThreads = /* @__PURE__ */ new Map();
   workspaceAuthority;
   drafts = new CodexDrafts();
@@ -120185,70 +120317,110 @@ var CodexRemoteDomain = class {
   // Only the authenticated owner watch can supply a target, never a wire
   // RPC. Share the queue's lock, but never enqueue or acquire a writer.
   async tuneHiveTurn(connectionId, peer, threadId, cwd2, turnId, pick3, current) {
+    return this.withSharedTurn(
+      connectionId,
+      peer,
+      threadId,
+      cwd2,
+      turnId,
+      current,
+      (binary, target3, ready) => applySharedTurn(binary, target3, pick3, ready)
+    );
+  }
+  async steerHiveTurn(connectionId, peer, threadId, cwd2, turnId, input4, current) {
+    return this.withSharedTurn(
+      connectionId,
+      peer,
+      threadId,
+      cwd2,
+      turnId,
+      () => process.env.DSH_GO_DESKTOP_QUEUE === "1" && current(),
+      (binary, target3, ready) => steerSharedTurn(binary, target3, input4, ready)
+    );
+  }
+  async withSharedTurn(connectionId, peer, threadId, cwd2, turnId, current, run2) {
     const device = this.peerDeviceIds.get(connectionId);
     const binary = this.activeBinary;
     const service = this.appServer;
     if (!binary || !device || device === "local" || this.peers.get(connectionId) !== peer || !queueUuid.test(threadId) || !queueUuid.test(turnId) || !cwd2 || cwd2 === "~" || normalizeCodexPathForCompare(cwd2) === normalizeCodexPathForCompare(homedir5()) || this.hiveQueueWrites.has(threadId)) return "unavailable";
     this.hiveQueueWrites.add(threadId);
+    let dispatched = false;
     try {
       const check2 = this.captureCallScope(connectionId);
       const ready = () => {
         check2();
         return process.env.DSH_GO_OWNER_WATCH === "1" && process.env.DSH_GO_SHARED_TUNING === "1" && current() && this.available && this.appServer === service && this.peers.get(connectionId) === peer && this.peerDeviceIds.get(connectionId) === device && !this.approvalsAndTurns.getTurnOwner(threadId) && !this.approvalsAndTurns.hasPendingApprovalForThread(threadId);
       };
-      return await this.useThread(threadId, async () => {
+      const outcome = await this.useThread(threadId, async () => {
         if (!ready()) return "unavailable";
         const { thread } = await this.rpcContext.workspaceAuthority.readKnownThread(threadId);
-        if (!ready() || thread.id !== threadId || thread.cwd !== cwd2 || thread.archived || thread.historyOnly || thread.readOnly || typeof thread.path !== "string" || !thread.path || typeof thread.model !== "string" || !thread.model) return "unavailable";
-        return applySharedTurn(binary, { threadId, turnId, cwd: cwd2, model: thread.model, path: thread.path }, pick3, ready);
+        if (!ready() || thread.id !== threadId || thread.cwd !== cwd2 || thread.archived || thread.historyOnly || thread.readOnly || thread.canAcceptDirectInput === false || typeof thread.path !== "string" || !thread.path || typeof thread.model !== "string" || !thread.model) return "unavailable";
+        const receipt = await run2(binary, { threadId, turnId, cwd: cwd2, model: thread.model, path: thread.path }, ready);
+        dispatched = receipt !== "unavailable";
+        return receipt;
       });
+      return outcome === "applied" && !ready() ? "unknown" : outcome;
     } catch {
-      return "unavailable";
+      return dispatched ? "unknown" : "unavailable";
     } finally {
       this.hiveQueueWrites.delete(threadId);
     }
   }
-  // Private paired Go fallback only. The owning App Server decides when to
-  // consume the queue. Never resume, start or transfer ownership here.
-  async enqueueHivePrompt(connectionId, peer, threadId, cwd2, clientUserMessageId, input4, current) {
+  // Private paired Go operations only. One transaction per thread, sharing
+  // the writer lock with live tuning. Neither queue operation resumes a writer.
+  async withHiveQueue(connectionId, peer, threadId, cwd2, current, run2) {
     const device = this.peerDeviceIds.get(connectionId);
-    if (!device || device === "local" || this.peers.get(connectionId) !== peer || process.env.DSH_GO_OWNER_WATCH !== "1" || !queueUuid.test(threadId) || !queueUuid.test(clientUserMessageId) || !cwd2 || cwd2 === "~" || normalizeCodexPathForCompare(cwd2) === normalizeCodexPathForCompare(homedir5())) return false;
-    if (this.hiveQueueWrites.has(threadId)) return false;
+    if (!device || device === "local" || this.peers.get(connectionId) !== peer || process.env.DSH_GO_OWNER_WATCH !== "1" || !queueUuid.test(threadId) || !cwd2 || cwd2 === "~" || normalizeCodexPathForCompare(cwd2) === normalizeCodexPathForCompare(homedir5()) || this.hiveQueueWrites.has(threadId)) return;
     this.hiveQueueWrites.add(threadId);
-    let attempted = false;
+    let mutated = false;
     try {
       const check2 = this.captureCallScope(connectionId);
       const ready = () => {
         check2();
-        return process.env.DSH_GO_OWNER_WATCH === "1" && current() && !this.approvalsAndTurns.getTurnOwner(threadId) && !this.approvalsAndTurns.hasPendingApprovalForThread(threadId);
+        if (process.env.DSH_GO_OWNER_WATCH !== "1" || this.peerDeviceIds.get(connectionId) !== device || !current() || this.approvalsAndTurns.getTurnOwner(threadId) || this.approvalsAndTurns.hasPendingApprovalForThread(threadId)) {
+          throw new Error("Queue scope changed");
+        }
       };
-      const parsed = parseCodexCall("turn/start", { threadId, input: input4 });
-      const blocks = mapCodexImageInputs(parsed.params).input;
-      const normalized = blocks.map((block) => block.type === "text" ? { type: "text", text: block.text, text_elements: [] } : { type: "image", url: block.url });
-      return await this.useThread(threadId, async () => {
-        if (!ready()) return false;
+      const outcome = await this.useThread(threadId, async () => {
+        ready();
         const { thread } = await this.rpcContext.workspaceAuthority.readKnownThread(threadId);
-        if (!ready() || thread.id !== threadId || thread.cwd !== cwd2 || thread.archived || thread.historyOnly || thread.readOnly) return false;
-        const page = await this.callUpstream("thread/queue/list", { threadId, limit: 2 }, 3e3);
-        if (!ready() || !isRecord16(page) || !Array.isArray(page.data) || page.nextCursor != null) return false;
-        if (page.data.length) {
-          return page.data.length === 1 && isRecord16(page.data[0]) && page.data[0].clientUserMessageId === clientUserMessageId;
-        }
-        attempted = true;
-        const result = await this.callUpstream("thread/queue/add", { threadId, clientUserMessageId, input: normalized }, 5e3);
-        check2();
-        const receipt = isRecord16(result) ? result.queuedSubmission : void 0;
-        if (!current() || !isRecord16(receipt) || receipt.clientUserMessageId !== clientUserMessageId || typeof receipt.id !== "string" || !receipt.id) {
-          throw new RpcError("CODEX_QUEUE_UNCONFIRMED", "Codex queue delivery could not be confirmed.");
-        }
-        return true;
+        ready();
+        if (thread.id !== threadId || thread.cwd !== cwd2 || thread.archived || thread.historyOnly || thread.readOnly || thread.canAcceptDirectInput === false) return;
+        const result = await run2(async (method, params) => {
+          ready();
+          const write3 = method !== "thread/queue/list";
+          if (write3 && mutated) throw new Error("Queue mutation already dispatched");
+          if (write3) mutated = true;
+          const value = await this.callUpstream(method, { ...params, threadId }, write3 ? 5e3 : 3e3);
+          ready();
+          return value;
+        }, device);
+        return result;
       });
-    } catch (error62) {
-      if (attempted) throw error62;
-      return false;
+      ready();
+      return outcome;
+    } catch {
+      if (mutated) throw new RpcError("CODEX_QUEUE_UNCONFIRMED", "Codex queue operation could not be confirmed.");
+      return;
     } finally {
       this.hiveQueueWrites.delete(threadId);
     }
+  }
+  async enqueueHivePrompt(connectionId, peer, threadId, cwd2, clientUserMessageId, input4, current, ledger, onReceipt) {
+    if (!queueUuid.test(clientUserMessageId)) return false;
+    let normalized;
+    try {
+      const parsed = parseCodexCall("turn/start", { threadId, input: input4 });
+      const blocks = mapCodexImageInputs(parsed.params).input;
+      normalized = blocks.map((block) => block.type === "text" ? { type: "text", text: block.text, text_elements: [] } : { type: "image", url: block.url });
+    } catch {
+      return false;
+    }
+    return await this.withHiveQueue(connectionId, peer, threadId, cwd2, current, (call2, device) => this.nativeQueue.add(call2, device, threadId, clientUserMessageId, normalized, ledger, onReceipt)) ?? false;
+  }
+  async hiveQueue(connectionId, peer, threadId, cwd2, ledger, current, remove) {
+    if (remove !== void 0 && !queueUuid.test(remove)) return;
+    return this.withHiveQueue(connectionId, peer, threadId, cwd2, current, (call2, device) => this.nativeQueue.inspect(call2, device, threadId, ledger, remove));
   }
   /** Internal Go reader. Discard native tool bodies during pagination. */
   async readHiveHistory(connectionId, peer, threadId, cwd2, limit, prepareResume = false, pictures) {
@@ -120512,6 +120684,7 @@ var CodexRemoteDomain = class {
     this.scheduleRestart(generation);
   }
   resetLifecycleMaps() {
+    this.nativeQueue.clear();
     this.threadMeta.clear();
     this.pendingTaskNames.clear();
     this.threadLifecycle.reset();
@@ -120838,10 +121011,10 @@ var CodexRemoteDomain = class {
     const renamed = update.renamed ?? prev?.renamed;
     const sourceKnown = update.sourceKnown || prev?.sourceKnown;
     const taskName = update.taskName ?? prev?.taskName;
-    const preview = name2 || taskName ? void 0 : update.preview ?? prev?.preview;
+    const preview2 = name2 || taskName ? void 0 : update.preview ?? prev?.preview;
     const cwd2 = update.cwd ?? prev?.cwd;
-    if (!name2 && !taskName && !preview && !cwd2 && !sourceKnown) return;
-    const next = { name: name2, renamed, sourceKnown, taskName, preview, cwd: cwd2 };
+    if (!name2 && !taskName && !preview2 && !cwd2 && !sourceKnown) return;
+    const next = { name: name2, renamed, sourceKnown, taskName, preview: preview2, cwd: cwd2 };
     setBoundedLru(this.threadMeta, threadId, next, MAX_THREAD_META_ENTRIES);
     const title = next.name ?? next.taskName;
     if (title !== void 0 && title !== (prev?.name ?? prev?.taskName)) {
@@ -128661,11 +128834,11 @@ var AcpRemoteGateway = class {
     return this.config.enabled && this.available && this.availableBackends().length > 0;
   }
   availableBackends() {
-    const list2 = [];
+    const list3 = [];
     for (const [id7, inst] of this.backendInstances) {
-      if (!this.pendingReconfiguration.has(id7) && this.enabledBackends().includes(id7) && inst.client.isReady()) list2.push(id7);
+      if (!this.pendingReconfiguration.has(id7) && this.enabledBackends().includes(id7) && inst.client.isReady()) list3.push(id7);
     }
-    return list2;
+    return list3;
   }
   defaultBackend() {
     const ready = this.availableBackends();
@@ -130549,8 +130722,8 @@ var AcpRemoteGateway = class {
       await owner.publishInbound(sessionId, outbound, false, prepared);
     } catch (error62) {
       if (oversized || isResponseTooLarge(error62)) {
-        const list2 = this.turnCatchUp.get(sessionId);
-        if (list2 !== void 0 && list2.at(-1)?.params === frame.params) list2.pop();
+        const list3 = this.turnCatchUp.get(sessionId);
+        if (list3 !== void 0 && list3.at(-1)?.params === frame.params) list3.pop();
         this.logger.warn("Dropped oversized ACP frame without buffering", {
           sessionId: shortSessionId(sessionId),
           method: frame.method
@@ -130600,14 +130773,14 @@ var AcpRemoteGateway = class {
     return best;
   }
   recordTurnCatchUp(sessionId, frame) {
-    const list2 = this.turnCatchUp.get(sessionId);
-    if (list2 === void 0 || frame.method !== "session/update") return;
+    const list3 = this.turnCatchUp.get(sessionId);
+    if (list3 === void 0 || frame.method !== "session/update") return;
     const params = isRecord28(frame.params) ? frame.params : void 0;
     const update = params !== void 0 && isRecord28(params.update) ? params.update : params;
     const kind = update !== void 0 && typeof update.sessionUpdate === "string" ? update.sessionUpdate : void 0;
     if (kind === void 0 || !CATCH_UP_SESSION_UPDATES.has(kind)) return;
-    list2.push({ method: frame.method, params: frame.params });
-    while (list2.length > MAX_TURN_CATCH_UP_FRAMES) list2.shift();
+    list3.push({ method: frame.method, params: frame.params });
+    while (list3.length > MAX_TURN_CATCH_UP_FRAMES) list3.shift();
   }
   bufferFrame(sessionId, frame, origin, sizeChecked = false) {
     if (!sizeChecked && isOversizedAcpFrame(sessionId, frame, this.sessionMaxSecureMessageBytes(sessionId))) {
@@ -130622,13 +130795,13 @@ var AcpRemoteGateway = class {
     if (now - this.lastBufferGlobalPruneAt >= ACP_BUFFER_GLOBAL_PRUNE_INTERVAL_MS || now < this.lastBufferGlobalPruneAt) {
       this.pruneAllFrameBuffers(now);
     }
-    const list2 = this.recentFrames.get(sessionId) ?? [];
+    const list3 = this.recentFrames.get(sessionId) ?? [];
     this.recentFrames.delete(sessionId);
-    const previous = list2.at(-1);
-    let unordered = this.unorderedFrameLists.has(list2);
+    const previous = list3.at(-1);
+    let unordered = this.unorderedFrameLists.has(list3);
     if (previous !== void 0 && now < previous.at) unordered = true;
-    list2.push({ method: frame.method, params: frame.params, at: now, ...origin ? { origin } : {} });
-    const bounded = list2.length > MAX_BUFFERED_ACP_FRAMES ? list2.slice(list2.length - MAX_BUFFERED_ACP_FRAMES) : list2;
+    list3.push({ method: frame.method, params: frame.params, at: now, ...origin ? { origin } : {} });
+    const bounded = list3.length > MAX_BUFFERED_ACP_FRAMES ? list3.slice(list3.length - MAX_BUFFERED_ACP_FRAMES) : list3;
     if (unordered) this.unorderedFrameLists.add(bounded);
     this.recentFrames.set(sessionId, bounded);
     this.evictExcessBufferedSessions(now);
@@ -130647,27 +130820,27 @@ var AcpRemoteGateway = class {
     }
   }
   pruneFrameBuffer(sessionId, now = Date.now()) {
-    const list2 = this.recentFrames.get(sessionId);
-    if (list2 === void 0) return;
-    if (list2.length === 0) {
+    const list3 = this.recentFrames.get(sessionId);
+    if (list3 === void 0) return;
+    if (list3.length === 0) {
       this.recentFrames.delete(sessionId);
       this.bufferWarnState.delete(sessionId);
       return;
     }
     const validAfter = now - ACP_FRAME_BUFFER_TTL_MS;
-    if (!this.unorderedFrameLists.has(list2)) {
-      if (list2[0].at >= validAfter) return;
-      if (list2[list2.length - 1].at < validAfter) {
+    if (!this.unorderedFrameLists.has(list3)) {
+      if (list3[0].at >= validAfter) return;
+      if (list3[list3.length - 1].at < validAfter) {
         this.recentFrames.delete(sessionId);
         this.bufferWarnState.delete(sessionId);
         return;
       }
       let firstValid = 1;
-      while (firstValid < list2.length && list2[firstValid].at < validAfter) firstValid += 1;
-      this.recentFrames.set(sessionId, list2.slice(firstValid));
+      while (firstValid < list3.length && list3[firstValid].at < validAfter) firstValid += 1;
+      this.recentFrames.set(sessionId, list3.slice(firstValid));
       return;
     }
-    const next = list2.filter((frame) => frame.at >= validAfter);
+    const next = list3.filter((frame) => frame.at >= validAfter);
     if (next.length === 0) {
       this.recentFrames.delete(sessionId);
       this.bufferWarnState.delete(sessionId);
@@ -131410,9 +131583,9 @@ function shortSessionId(sessionId) {
   return sessionId.length <= 16 ? sessionId : `${sessionId.slice(0, 8)}\u2026${sessionId.slice(-4)}`;
 }
 function takeTurnCatchUp(turnCatchUp, sessionId) {
-  const list2 = turnCatchUp.get(sessionId) ?? [];
+  const list3 = turnCatchUp.get(sessionId) ?? [];
   turnCatchUp.delete(sessionId);
-  return list2;
+  return list3;
 }
 function isRecord28(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -133667,7 +133840,7 @@ import { randomBytes as randomBytes17 } from "node:crypto";
 import { createServer as createServer5 } from "node:http";
 import { networkInterfaces as networkInterfaces4 } from "node:os";
 var LanUploadHost = class {
-  constructor(upload, owner, localAddresses = () => Object.values(networkInterfaces4()).flatMap((list2) => list2 ?? []).filter((a) => a.family === "IPv4" && !a.internal).map((a) => a.address)) {
+  constructor(upload, owner, localAddresses = () => Object.values(networkInterfaces4()).flatMap((list3) => list3 ?? []).filter((a) => a.family === "IPv4" && !a.internal).map((a) => a.address)) {
     this.upload = upload;
     this.owner = owner;
     this.localAddresses = localAddresses;
@@ -135141,7 +135314,7 @@ function normalizeRpcRouterOptions(first2, ...rest) {
     return finalizeOptions(first2);
   }
   const [
-    maxPending,
+    maxPending2,
     logger2,
     _reserved,
     harnessRemote,
@@ -135165,7 +135338,7 @@ function normalizeRpcRouterOptions(first2, ...rest) {
     modelShare
   ] = [first2, ...rest];
   return finalizeOptions({
-    maxPending,
+    maxPending: maxPending2,
     logger: logger2,
     harnessRemote,
     capabilities,
@@ -136377,9 +136550,9 @@ var HostServerConnection = class {
       socket.onmessage = (event2) => {
         if (settled || closing || this.socket !== socket) return;
         try {
-          const preview = decodeControl(event2.data, this.controlFrameLimits);
-          if (preview.type === "error") {
-            const payload = requireControlError(preview.payload);
+          const preview2 = decodeControl(event2.data, this.controlFrameLimits);
+          if (preview2.type === "error") {
+            const payload = requireControlError(preview2.payload);
             if (payload.code === "DEVICE_REVOKED" || payload.connectionId === void 0) {
               socketError = payload.code;
               if (payload.code !== "AUTH_INVALID" && payload.code !== "TOKEN_EXPIRED") {
@@ -142136,12 +142309,87 @@ var GoFollowups = class {
     return true;
   }
 };
-function pendingEvent(input4) {
+function pendingEvent(input4, canSteer, desktop = []) {
+  const actions = canSteer === void 0 ? {} : { canDelete: true, canSteer, imageCount: input4?.images?.length ?? 0 };
   return {
     type: "pending.changed",
-    items: input4 ? [{ id: input4.clientMessageId, placement: "followup", text: promptLabel(input4.text, input4.images?.length ?? 0) }] : []
+    items: [
+      ...input4 ? [{ id: input4.clientMessageId, placement: "followup", text: promptLabel(input4.text, input4.images?.length ?? 0), ...actions }] : [],
+      ...desktop.map(({ clientId, text, imageCount }) => ({
+        id: "desktop:" + clientId,
+        placement: "followup",
+        text: promptLabel(text, imageCount),
+        imageCount,
+        canDelete: true,
+        canSteer: false
+      }))
+    ]
   };
 }
+var DesktopQueueWatch = class {
+  constructor(ledger, read, wake) {
+    this.ledger = ledger;
+    this.read = read;
+    this.wake = wake;
+  }
+  timer;
+  reading = false;
+  stopped = false;
+  rows = [];
+  revision = "";
+  changed = false;
+  stop() {
+    this.stopped = true;
+    clearTimeout(this.timer);
+    this.rows = [];
+  }
+  snapshot() {
+    const ids = this.ledger();
+    const revision = JSON.stringify(Array.from(ids));
+    if (this.revision !== revision) {
+      this.revision = revision;
+      this.update(this.rows.filter((row) => ids.has(row.clientId)));
+      void this.refresh();
+    }
+    const changed = this.changed;
+    this.changed = false;
+    return { changed, rows: this.rows };
+  }
+  update(rows) {
+    if (JSON.stringify(this.rows) === JSON.stringify(rows)) return;
+    this.changed = true;
+    this.rows = rows;
+  }
+  async refresh() {
+    if (this.reading || this.stopped) return;
+    clearTimeout(this.timer);
+    const ids = this.ledger();
+    if (!ids.size) {
+      this.update([]);
+      if (this.changed) this.wake();
+      return;
+    }
+    this.reading = true;
+    try {
+      const rows = await this.read(ids);
+      if (this.stopped) return;
+      if (rows) {
+        const latest = this.ledger();
+        this.update(rows.filter((row) => ids.has(row.clientId) && ids.get(row.clientId) === latest.get(row.clientId)));
+        if (this.changed) this.wake();
+      }
+    } catch {
+    } finally {
+      this.reading = false;
+      if (!this.stopped && this.ledger().size) {
+        this.timer = setTimeout(() => {
+          void this.refresh();
+        }, 4e3);
+        this.timer.unref?.();
+      }
+    }
+  }
+};
 
 // packages/plugin/src/hive/codex-submissions.ts
 var SubmissionUnknown = class extends Error {
@@ -142152,9 +142400,29 @@ var CodexSubmissions = class {
   entries = /* @__PURE__ */ new Map();
   // An acknowledgement from Codex's native queue is not evidence that a
   // turn started. Reconcile the phone's pending bubble without a fake turn.
-  confirmQueued(peer, key, message) {
+  confirmQueued(peer, key, message, native) {
     const receipt = this.entries.get(JSON.stringify([peer, key, message]));
-    if (receipt) receipt.queued = { peer, key, message };
+    if (receipt) receipt.queued = { peer, key, message, native };
+  }
+  nativeQueue(peer, key) {
+    const ids = /* @__PURE__ */ new Map();
+    for (const receipt of this.entries.values()) {
+      const row = receipt.queued;
+      if (receipt.expires > Date.now() && row?.peer === peer && row.key === key && row.native) {
+        ids.set(row.native.clientId, row.native.queueId);
+      }
+    }
+    return ids;
+  }
+  // A list reply may race a new enqueue. Retire only the exact receipts
+  // queried, preserving duplicate suppression even after removal.
+  reconcileQueue(peer, key, queried, live) {
+    for (const receipt of this.entries.values()) {
+      const row = receipt.queued;
+      if (row?.peer !== peer || row.key !== key || !row.native) continue;
+      const { clientId, queueId } = row.native;
+      if (queried.get(clientId) === queueId && !live.has(clientId)) delete row.native;
+    }
   }
   queuedIds(peer, key) {
     const ids = [];
@@ -142492,7 +142760,7 @@ var hiveRequest = external_exports.discriminatedUnion("op", [
   external_exports.object({
     op: external_exports.literal("submit"),
     key: hiveSessionKey,
-    placement: external_exports.enum(["turn", "followup"]).optional(),
+    placement: external_exports.enum(["turn", "followup", "steer"]).optional(),
     input: external_exports.object({ text: external_exports.string().max(64 * 1024).default(""), clientMessageId: hiveKey, images: goImages.optional() }).strict().refine((input4) => !!input4.text.trim() || !!input4.images?.length)
   }).strict(),
   external_exports.object({ op: external_exports.literal("cancel"), key: hiveSessionKey, target: external_exports.object({ instanceId: hiveKey, turnToken: external_exports.number().int() }).strict().optional() }).strict(),
@@ -142506,6 +142774,13 @@ var hiveRequest = external_exports.discriminatedUnion("op", [
   external_exports.object({ op: external_exports.literal("permission"), key: hiveSessionKey, requestId: hiveKey, decision: onceDecision }).strict()
 ]);
 var hiveEnvelope = external_exports.object({ args: external_exports.object({ request: hiveRequest }).strict() }).strict();
+var queueRequest = external_exports.object({
+  op: external_exports.literal("queue-action"),
+  key: hiveSessionKey,
+  itemId: hiveKey,
+  action: external_exports.enum(["steer", "delete"])
+}).strict();
+var queueEnvelope = external_exports.object({ args: external_exports.object({ request: queueRequest }).strict() }).strict();
 var tuningEnvelope = external_exports.object({ args: external_exports.object({ request: external_exports.discriminatedUnion("op", [
   external_exports.object({ op: external_exports.literal("model"), key: hiveSessionKey, model: hiveKey }).strict(),
   external_exports.object({ op: external_exports.literal("effort"), key: hiveSessionKey, effort: external_exports.string().min(1).max(16).nullable() }).strict()
@@ -143074,15 +143349,119 @@ var HiveHost = class {
       bytes.subarray(10, 16)
     ].map((b) => b.toString("hex")).join("-");
     let accepted;
+    let queueId;
     try {
-      accepted = await this.peer.enqueueHivePrompt(key.slice("codex/".length), scope3.cwd, id7, codexInput(input4.text, input4.images), current);
+      const blocks = codexInput(input4.text, input4.images);
+      const thread = key.slice("codex/".length);
+      accepted = this.peer.hiveQueue ? await this.peer.enqueueHivePrompt(
+        thread,
+        scope3.cwd,
+        id7,
+        blocks,
+        current,
+        this.submissions.nativeQueue(this.peerDeviceId, key),
+        (receipt) => {
+          queueId = receipt;
+        }
+      ) : await this.peer.enqueueHivePrompt(thread, scope3.cwd, id7, blocks, current);
     } catch {
       throw new SubmissionUnknown();
     }
     if (!accepted) return { accepted: false, reason: "\u672A\u53D1\u9001\u3002\u7535\u8111\u7AEF\u961F\u5217\u5DF2\u6709\u6D88\u606F\u6216\u6682\u4E0D\u53EF\u7528\uFF0C\u8BF7\u68C0\u67E5\u539F\u5BF9\u8BDD\u540E\u518D\u8BD5\u3002" };
-    this.submissions.confirmQueued(this.peerDeviceId, key, input4.clientMessageId);
+    this.submissions.confirmQueued(this.peerDeviceId, key, input4.clientMessageId, queueId ? { clientId: id7, queueId } : void 0);
     this.feeds.wakeOwner(scope3.feed);
     return { accepted: true };
+  }
+  async steerGo(key, input4, expected) {
+    const scope3 = this.inputState(key);
+    const turn = scope3?.active;
+    const denied = { accepted: false, reason: "\u5F53\u524D\u8F6E\u6B21\u4E0D\u652F\u6301\u63D2\u8BDD\u6216\u5DF2\u7ED3\u675F\u3002\u6D88\u606F\u672A\u63D2\u5165\u3002" };
+    if (!scope3 || !turn || !scope3.busy || expected && expected !== turn) return denied;
+    const session2 = this.sessions.get(key);
+    const current = () => {
+      const now = this.inputState(key);
+      return process.env.DSH_GO_DESKTOP_QUEUE === "1" && this.available() && now?.busy === true && now.cwd === scope3.cwd && now.feed === scope3.feed && now.active === turn && this.feeds.ownerWatched(scope3.feed) && this.sessions.get(key) === session2;
+    };
+    if (!current()) return denied;
+    const { clientMessageId, text, images } = input4;
+    const blocks = codexInput(text, images);
+    if (!session2) {
+      if (!this.observers.has(key) || !this.peer.steerHiveTurn) return denied;
+      const result = await this.peer.steerHiveTurn(key.slice("codex/".length), scope3.cwd, turn, blocks, current).catch(() => "unknown");
+      if (result === "unknown") throw new SubmissionUnknown();
+      return result === "applied" ? { accepted: true } : denied;
+    }
+    if (session2.modeChange !== "idle" || session2.pendingSubmit || session2.approvals.size || session2.submitted.has(clientMessageId) || session2.submitted.size >= 2048) return denied;
+    session2.submitted.add(clientMessageId);
+    try {
+      const result = await this.peer.call({ method: "turn/steer", params: {
+        threadId: session2.sessionId,
+        expectedTurnId: turn,
+        input: blocks
+      } });
+      if (record5(result).turnId !== turn) throw new SubmissionUnknown();
+      if (current()) {
+        const refs = images && this.pictures.project(key, blocks);
+        session2.emit("user.message", {
+          id: clientMessageId,
+          anchor: clientMessageId,
+          text: promptLabel(text, images?.length ?? 0),
+          source: "user",
+          blocks: [],
+          ...refs?.length ? { images: refs } : {}
+        });
+      }
+      return { accepted: true };
+    } catch {
+      throw new SubmissionUnknown();
+    }
+  }
+  async desktopRows(key, feed, ids, remove, signal) {
+    const scope3 = this.inputState(key);
+    const current = () => {
+      const now = this.inputState(key);
+      return !signal?.aborted && process.env.DSH_GO_DESKTOP_QUEUE === "1" && this.available() && now?.feed === feed && now.cwd === scope3?.cwd && this.observers.has(key) && this.feeds.ownerWatched(feed);
+    };
+    if (!scope3 || !ids.size || !current() || !this.peer.hiveQueue) return;
+    const result = await this.peer.hiveQueue(key.slice("codex/".length), scope3.cwd, ids, current, remove);
+    if (!result || !current()) return;
+    this.submissions.reconcileQueue(this.peerDeviceId, key, ids, new Set(result.items.map((row) => row.clientId)));
+    if (remove) this.feeds.wakeOwner(feed);
+    return result;
+  }
+  async queueAction({ key, itemId, action }) {
+    const scope3 = this.inputState(key);
+    const denied = { accepted: false, reason: "\u6D88\u606F\u5DF2\u51FA\u961F\u6216\u64CD\u4F5C\u4E0D\u53EF\u7528\uFF0C\u8BF7\u68C0\u67E5\u5F53\u524D\u5BF9\u8BDD\u3002" };
+    if (!scope3 || !this.available() || !this.feeds.ownerWatched(scope3.feed)) return denied;
+    const queue = this.submissions.followups;
+    const waiting = queue.get(this.peerDeviceId, key);
+    if (!waiting || waiting.input.clientMessageId !== itemId) {
+      if (action !== "delete" || !itemId.startsWith("desktop:")) return denied;
+      const ids = this.submissions.nativeQueue(this.peerDeviceId, key);
+      const clientId = itemId.slice("desktop:".length);
+      if (!ids.has(clientId)) return denied;
+      const result = await this.desktopRows(key, scope3.feed, ids, clientId);
+      return result?.deleted ? { accepted: true } : denied;
+    }
+    if (waiting.moving || waiting.cwd !== scope3.cwd) return denied;
+    if (action === "delete") {
+      if (!queue.take(this.peerDeviceId, key, waiting)) return denied;
+      this.feeds.wakeOwner(scope3.feed);
+      return { accepted: true };
+    }
+    if (!this.sessions.has(key) || waiting.after !== scope3.active) return denied;
+    waiting.moving = true;
+    try {
+      const receipt = await this.steerGo(key, waiting.input, waiting.after);
+      if (receipt.accepted) queue.take(this.peerDeviceId, key, waiting);
+      return receipt;
+    } catch (error62) {
+      queue.take(this.peerDeviceId, key, waiting);
+      throw error62;
+    } finally {
+      waiting.moving = false;
+      this.feeds.wakeOwner(scope3.feed);
+    }
   }
   submitGo(req) {
     const scope3 = this.inputState(req.key);
@@ -143090,6 +143469,7 @@ var HiveHost = class {
     if (!this.directGo || !scope3 && (req.input.images || req.placement === "followup")) {
       return Promise.resolve({ accepted: false, reason: "\u5F53\u524D\u4F1A\u8BDD\u4E0D\u53EF\u5199\uFF0C\u8BF7\u91CD\u65B0\u8FDE\u63A5\u53EF\u5199\u7684 Codex \u5BF9\u8BDD\u3002" });
     }
+    if (req.placement === "steer") return this.steerGo(req.key, req.input);
     if (queue.get(this.peerDeviceId, req.key)) {
       return Promise.resolve({ accepted: false, reason: "\u5DF2\u6709\u4E00\u6761\u6D88\u606F\u5728\u6392\u961F\uFF0C\u8BF7\u7A0D\u540E\u518D\u53D1\u3002" });
     }
@@ -143111,7 +143491,7 @@ var HiveHost = class {
     const queue = this.submissions.followups;
     const waiting = queue.get(this.peerDeviceId, key);
     const scope3 = this.inputState(key);
-    if (!scope3 || !waiting || signal.aborted || !this.feeds.ownerWatched(scope3.feed)) return;
+    if (!scope3 || !waiting || waiting.moving || signal.aborted || !this.feeds.ownerWatched(scope3.feed)) return;
     if (scope3.active === waiting.after && scope3.cwd === waiting.cwd) return;
     if (!queue.take(this.peerDeviceId, key, waiting)) return;
     this.feeds.wakeOwner(scope3.feed);
@@ -143146,9 +143526,18 @@ var HiveHost = class {
     let pendingId;
     let lastQueued;
     let offExpiry;
-    const unsubscribe = () => offExpiry?.();
-    signal.addEventListener("abort", unsubscribe, { once: true });
     const feed = view2.feed;
+    const controls = process.env.DSH_GO_DESKTOP_QUEUE === "1" && key.startsWith("codex/");
+    const desktop = controls && this.peer.hiveQueue ? new DesktopQueueWatch(
+      () => this.inputState(key)?.feed === feed && this.observers.has(key) ? this.submissions.nativeQueue(this.peerDeviceId, key) : /* @__PURE__ */ new Map(),
+      async (ids) => (await this.desktopRows(key, feed, ids, void 0, signal))?.items,
+      () => this.feeds.wakeOwner(feed)
+    ) : void 0;
+    const unsubscribe = () => {
+      offExpiry?.();
+      desktop?.stop();
+    };
+    signal.addEventListener("abort", unsubscribe, { once: true });
     let modeState;
     let drafts = !initial && key.startsWith("codex/") ? new DraftDelivery() : void 0;
     try {
@@ -143176,9 +143565,15 @@ var HiveHost = class {
         const waiting = scope3 && this.submissions.followups.get(this.peerDeviceId, key);
         const queuedInput = waiting && scope3?.cwd === waiting.cwd ? waiting.input : void 0;
         const claimed = scope3 && this.submissions.queuedIds(this.peerDeviceId, key);
-        if (claimed?.length && claimed.at(-1) !== lastQueued) {
+        const native = desktop?.snapshot();
+        const fresh = !!claimed?.length && claimed.at(-1) !== lastQueued;
+        if (fresh || native?.changed || queuedInput?.clientMessageId !== pendingId) {
+          const canSteer = controls ? !!session2 && !!scope3?.active && scope3.active === waiting?.after : void 0;
+          const event2 = pendingEvent(queuedInput, canSteer, native?.rows);
+          delivered = [claimed?.length ? { ...event2, claimed } : event2, ...delivered];
+        }
+        if (fresh) {
           lastQueued = claimed.at(-1);
-          delivered = [{ ...pendingEvent(queuedInput), claimed }, ...delivered];
           if (!first2) delivered.push({ type: "notice", level: "info", text: "\u6D88\u606F\u5DF2\u5728\u7535\u8111\u7AEF Codex \u6392\u961F\uFF0C\u6309\u539F\u4F1A\u8BDD\u7684\u6A21\u578B\u4E0E\u6743\u9650\u6267\u884C\u3002" });
         }
         if (queuedInput?.clientMessageId !== pendingId) {
@@ -143190,9 +143585,8 @@ var HiveHost = class {
               this.feeds.wakeOwner(feed);
             }
           }) : void 0;
-          delivered = [pendingEvent(queuedInput), ...delivered];
         }
-        if (waiting && (scope3?.active !== waiting.after || scope3.cwd !== waiting.cwd)) {
+        if (waiting && !waiting.moving && (scope3?.active !== waiting.after || scope3.cwd !== waiting.cwd)) {
           setImmediate(() => {
             void this.drainGo(key, signal);
           });
@@ -143586,6 +143980,15 @@ var HiveHost = class {
       const args = record5(envelope.args);
       const request2 = record5(args.request);
       if (request2.op === "model" || request2.op === "effort") return this.configure(payload);
+      if (request2.op === "queue-action" && process.env.DSH_GO_DESKTOP_QUEUE === "1") {
+        const parsed2 = queueEnvelope.safeParse(payload);
+        if (!parsed2.success) return rejectedRequest(payload, parsed2.error.issues[0], logger2);
+        try {
+          return { ok: true, result: await this.queueAction(parsed2.data.args.request) };
+        } catch {
+          return { ok: false, error: { code: "submission-unknown", message: "\u64CD\u4F5C\u672A\u786E\u8BA4\uFF0C\u8BF7\u68C0\u67E5\u5BF9\u8BDD\uFF0C\u907F\u514D\u91CD\u590D\u53D1\u9001\u3002" } };
+        }
+      }
       if (request2.op === "open" && !("feed" in request2)) {
         payload = { ...envelope, args: { ...args, request: { ...request2, feed: true } } };
       }
@@ -143594,6 +143997,9 @@ var HiveHost = class {
     if (!parsed.success) return rejectedRequest(payload, parsed.error.issues[0], logger2);
     try {
       const req = parsed.data.args.request;
+      if (req.op === "submit" && req.placement === "steer" && (!this.directGo || !req.key.startsWith("codex/") || process.env.DSH_GO_DESKTOP_QUEUE !== "1")) {
+        return { ok: false, error: { code: "unsupported", message: "This session does not support steering." } };
+      }
       if (this.directGo && req.op === "submit" && req.key.startsWith("codex/")) {
         const result2 = await this.submissions.once(this.peerDeviceId, req.key, req.input.clientMessageId, () => this.submitGo(req));
         return { ok: true, result: result2 };
@@ -146143,8 +146549,8 @@ var AcpGateway = class {
     this.adapters = adapters;
   }
   get(p) {
-    const list2 = this.adapters instanceof Object && "backend" in this.adapters ? [this.adapters] : [...this.adapters];
-    const a = list2.find((x) => !p.backend || x.backend === p.backend);
+    const list3 = this.adapters instanceof Object && "backend" in this.adapters ? [this.adapters] : [...this.adapters];
+    const a = list3.find((x) => !p.backend || x.backend === p.backend);
     if (!a) throw new Error("CAPABILITY_NOT_SUPPORTED");
     return a;
   }
