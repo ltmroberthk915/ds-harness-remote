@@ -30,7 +30,7 @@ export class GoPictures {
   private readonly entries = new Map<string, { key: string; base64: string }>()
   private bytes = 0
 
-  project(key: string, content: unknown): JsonRecord[] {
+  project(key: string, content: unknown, accept?: (id: string) => boolean): JsonRecord[] {
     const pictures: JsonRecord[] = []
     for (const part of array(content)) {
       const image = embeddedImage(record(part))
@@ -39,6 +39,7 @@ export class GoPictures {
       const size = imageDimensions(mediaType, base64, goPictureBytes)
       if (!size) continue
       const id = createHash('sha256').update(JSON.stringify([key, mediaType])).update(base64, 'ascii').digest('hex')
+      if (accept && !accept(id)) continue
       if (!this.get(key, id)) {
         // Copy canonical ASCII so a slice cannot retain the whole history buffer.
         this.entries.set(id, { key, base64: Buffer.from(base64, 'ascii').toString('ascii') })

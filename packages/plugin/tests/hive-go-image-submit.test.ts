@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { goImageLimits, promptLabel } from '../src/hive/go-images.js'
-import type { GoCodexHistory } from '../src/hive/history.js'
+import { goCodexThreadHistory, type GoCodexHistory, type GoPictureProjector } from '../src/hive/history.js'
 import { HiveHost } from '../src/hive/host.js'
 import { HarnessRemoteBridge } from '../src/harness-remote-bridge.js'
 
@@ -69,6 +69,35 @@ it('serves an owner photo on demand through the stock Go RPC with a fresh scope 
   await expect(request({ key, id })).rejects.toThrow()
   expect(codex.readHivePicture).toHaveBeenCalledTimes(2)
   bridge.setHive(undefined)
+})
+
+it('allows archived pictures only on an active private watch, without enabling input or sharing the folder', async () => {
+  vi.stubEnv('DSH_REMOTE_CODEX_ARCHIVED_PREVIEWS', '1')
+  const { host, codex, send, watch } = fixture()
+  const archived = 'codex/archived:chat'
+  const cwd = '/private/archived-workspace'
+  const item = { type: 'userMessage', content: [{ type: 'image', mediaType: image.mediaType, data: image.base64 }] }
+  Object.assign(codex, { readHiveHistory: async (threadId: string, _cwd: unknown, _limit: unknown, _prepare: boolean,
+    project?: GoPictureProjector) => goCodexThreadHistory({ id: threadId, cwd, archived: true, turns: [
+      { id: 't', status: 'completed', items: [item] },
+    ] }, threadId, undefined, undefined, true, project) })
+  const reader = watch({ key: archived })
+  const view = (await reader.next()).value as { events: { images?: { id: string }[] }[] }
+  expect(view).not.toHaveProperty('capabilities.images')
+  expect(JSON.stringify(view)).not.toContain(cwd)
+  const id = view.events.find(e => e.images)?.images?.[0]?.id
+  expect(id).toMatch(/^[a-f0-9]{64}$/)
+  const request = envelope({ key: archived, id })
+  expect(await host.image(request)).toEqual({ base64: image.base64 })
+  expect(codex.readHivePicture).toHaveBeenCalledWith('archived:chat', cwd, expect.any(Function))
+  expect(await send({ ...submit, key: archived })).toMatchObject({ result: { accepted: false } })
+  vi.stubEnv('DSH_REMOTE_CODEX_ARCHIVED_PREVIEWS', '0')
+  expect(await host.image(request)).toBeUndefined()
+  vi.stubEnv('DSH_REMOTE_CODEX_ARCHIVED_PREVIEWS', '1')
+  await reader.return?.()
+  expect(await host.image(request)).toBeUndefined()
+  expect(codex.readHivePicture).toHaveBeenCalledOnce()
+  expect(codex.call).not.toHaveBeenCalled()
 })
 
 it('accepts images through the private observer and writer, then replays only the prompt label and references', async () => {

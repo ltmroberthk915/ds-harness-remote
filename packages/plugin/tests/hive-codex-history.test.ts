@@ -191,6 +191,21 @@ describe('private Go handoff to the desktop queue', () => {
 })
 
 describe('Go Codex text history', () => {
+  it('binds an archived picture to the actual archive, workspace and preview opt-in', async () => {
+    await withPeer(async () => ({ data: [] }), async (peer, methods) => {
+      vi.stubEnv('DSH_GO_OWNER_WATCH', '1')
+      vi.stubEnv('DSH_REMOTE_CODEX_ARCHIVED_PREVIEWS', '0')
+      const read = vi.fn(async () => ({ base64: 'example' }))
+      await expect(peer.readHivePicture('archived:chat', cwd, read)).resolves.toBeUndefined()
+      vi.stubEnv('DSH_REMOTE_CODEX_ARCHIVED_PREVIEWS', '1')
+      await expect(peer.readHivePicture('chat', cwd, read)).resolves.toBeUndefined()
+      await expect(peer.readHivePicture('archived:chat', scratch.cwd, read)).resolves.toBeUndefined()
+      await expect(peer.readHivePicture('archived:chat', cwd, read)).resolves.toEqual({ base64: 'example' })
+      expect(read).toHaveBeenCalledOnce()
+      expect(methods).not.toContain('thread/resume')
+    }, async () => ({ thread: { ...project, archived: true } }))
+  })
+
   it('uses chat authority for private pictures in projectless sessions and checks the exact folder', async () => {
     await withPeer(async () => ({ data: [] }), async peer => {
       vi.stubEnv('DSH_GO_OWNER_WATCH', '1')

@@ -562,7 +562,9 @@ export class HiveHost {
     const request = pictureEnvelope.safeParse(payload)
     if (!request.success || !this.peer.readHivePicture) return
     const { key, id } = request.data.args.request
-    const scope = this.inputState(key)
+    const current = () => this.inputState(key) ?? (this.directGo && !this.closed && !this.sessions.has(key)
+      ? this.observers.pictureState(key) : undefined)
+    const scope = current()
     if (!scope || !this.pictures.has(key, id)) return
     try {
       this.agent('codex')
@@ -572,7 +574,8 @@ export class HiveHost {
           this.lifetime.signal.throwIfAborted()
           this.ownerLifetime.signal.throwIfAborted()
         }))
-      if (this.inputState(key)?.feed === scope.feed) return result
+      const latest = current()
+      if (latest?.feed === scope.feed && latest.cwd === scope.cwd) return result
     } catch { /* File and authorization errors must not expose paths. */ }
   }
 
@@ -961,7 +964,7 @@ export class HiveHost {
       threadId = threadId.slice(archivedCodexPrefix.length)
     }
     if (this.directGo && !room && this.peer.readHiveHistory) {
-      const project = limit === undefined && key === 'codex/' + threadId
+      const project = limit === undefined
         ? (content: unknown) => this.pictures.project(key, content) : undefined
       const history = await this.peer.readHiveHistory(threadId, cwd, limit, prepareResume, project)
       if (this.closed || !this.directGo) throw new Error('closed')

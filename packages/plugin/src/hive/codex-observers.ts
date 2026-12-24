@@ -21,6 +21,7 @@ interface Observer {
   feed: string
   instanceId: string
   cwd: string
+  pictureCwd?: string
   title?: string
   readOnly: boolean
   archived: boolean
@@ -127,6 +128,15 @@ export class CodexObservers {
     }
   }
 
+  // A live owner may view a picture from a read-only transcript. This
+  // grant is never used by inputState(), claim() or the desktop queue.
+  pictureState(key: string) {
+    const row = this.rows.get(key)
+    if (!row?.readOnly || !row.pictureCwd || row.promoting || !this.feeds.ownerWatched(row.feed)) return
+    if (row.archived && process.env.DSH_REMOTE_CODEX_ARCHIVED_PREVIEWS !== '1') return
+    return { cwd: row.pictureCwd, feed: row.feed }
+  }
+
   draft(key: string) {
     const row = this.rows.get(key)
     if (!row?.active || row.promoting || row.readOnly || !row.turn || !row.draft) return
@@ -190,6 +200,7 @@ export class CodexObservers {
 
   private apply(row: Observer, history: History, source: 'attach' | 'poll' | 'commit') {
     if ((history.cwd || '~') !== row.cwd || (history.historyOnly && !row.readOnly)) throw new Error('scope-changed')
+    if (row.pictureCwd && row.pictureCwd !== history.pictureCwd) throw new Error('scope-changed')
     // A reader may have opened while the authorised read was awaiting I/O.
     // Re-read once it catches up, even if the thread timestamp did not change.
     if (source !== 'commit' && !this.feeds.drained(row.feed, { reattach: source === 'attach' })) {
@@ -197,6 +208,7 @@ export class CodexObservers {
       return false
     }
     row.refreshPending = false
+    row.pictureCwd = history.pictureCwd
     const events = history.events
     const signature = events.map(event => JSON.stringify(event))
     const previous = previousTail(row, history)

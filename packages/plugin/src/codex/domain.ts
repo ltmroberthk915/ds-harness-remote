@@ -35,6 +35,7 @@ import { CodexFrameBuffer, MAX_BUFFERED_CODEX_FRAMES } from './frame-buffer.js'
 import { CodexHistoryReader } from './history-reader.js'
 import { CodexDrafts } from './visible-drafts.js'
 import { desktopActivity, desktopCandidate, type DesktopActivity } from './desktop-activity.js'
+import { archivedCodexPrefix } from '../hive/codex-observers.js'
 import { goCodexThreadHistory, goTextItem, type GoCodexHistory, type GoPictureProjector } from '../hive/history.js'
 import { codexThreadGoal, parseCodexCall, threadIdFromParams } from './method-policy.js'
 import { CodexPeerBridge, type PublishCodexFrame } from './peer-bridge.js'
@@ -320,11 +321,18 @@ export class CodexRemoteDomain {
   async readHivePicture(connectionId: string, peer: CodexPeerBridge, threadId: string, cwd: string,
     read: (path: unknown, check: () => void) => Promise<{ base64: string } | undefined>) {
     if (process.env.DSH_GO_OWNER_WATCH !== '1' || this.peers.get(connectionId) !== peer) return
+    const archived = threadId.startsWith(archivedCodexPrefix)
+    if (archived) {
+      if (process.env.DSH_REMOTE_CODEX_ARCHIVED_PREVIEWS !== '1') return
+      threadId = threadId.slice(archivedCodexPrefix.length)
+    }
     parseCodexCall('dsh/sessionHistory', { threadId })
     const check = this.captureCallScope(connectionId)
     const { thread } = await this.rpcContext.workspaceAuthority.readHistoryThread(threadId)
     check()
-    if (thread.id !== threadId || !cwd || thread.cwd !== cwd || thread.archived === true || thread.historyOnly) return
+    if (thread.id !== threadId || !cwd || cwd === '~' || thread.cwd !== cwd || (thread.archived === true) !== archived) return
+    if (thread.historyOnly && !archived &&
+      normalizeCodexPathForCompare(cwd) !== normalizeCodexPathForCompare(homedir())) return
     const result = await read(thread.path, check)
     check()
     return result

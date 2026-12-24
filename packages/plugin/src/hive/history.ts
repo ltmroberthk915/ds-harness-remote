@@ -12,6 +12,9 @@ export interface GoCodexHistory {
   // Private backfill for a directly attached reader. Not enumerable on the
   // result, so neither JSON nor a spread into a preview exposes the prefix.
   earlierEvents?: JsonRecord[]
+  // Private authorization metadata only. Read-only histories still advertise
+  // "~" to Go and never grant a writable workspace.
+  pictureCwd?: string
   title?: string
   cwd?: string
   turn: number
@@ -35,7 +38,8 @@ export function goCodexHistory(page: unknown, threadId: string, cwd?: string, li
   return Object.assign(history, { cwd: page.header.cwd, turn: page.nextTurn, seq: page.cursor + 1, activeTurnId: page.activeTurnId })
 }
 
-function withEarlier(history: GoCodexHistory, earlier?: JsonRecord[], title?: string, lastFinishedTurnId?: string): GoCodexHistory {
+function withEarlier(history: GoCodexHistory, earlier?: JsonRecord[], title?: string, lastFinishedTurnId?: string, pictureCwd?: string): GoCodexHistory {
+  if (pictureCwd) Object.defineProperty(history, 'pictureCwd', { value: pictureCwd, enumerable: false })
   if (title) Object.defineProperty(history, 'title', { value: title, enumerable: false })
   if (earlier) Object.defineProperty(history, 'earlierEvents', { value: earlier, enumerable: false })
   if (lastFinishedTurnId) Object.defineProperty(history, 'lastFinishedTurnId', { value: lastFinishedTurnId, enumerable: false })
@@ -268,7 +272,8 @@ export function goCodexThreadHistory(
   if (limit !== undefined && floor) for (const seq of promptTurns.keys()) if (seq <= floor) promptTurns.delete(seq)
   return withEarlier({ ...bounded, promptTurns, cwd: historyOnly ? '~' : path, seq: events.length, turn, activeTurnId,
     ...(typeof thread.updatedAt === 'number' && Number.isFinite(thread.updatedAt) ? { revision: thread.updatedAt } : {}),
-    ...(historyOnly ? { historyOnly: true } : {}) }, limit === undefined ? events.slice(0, floor) : undefined, title, lastFinishedTurnId)
+    ...(historyOnly ? { historyOnly: true } : {}) }, limit === undefined ? events.slice(0, floor) : undefined, title, lastFinishedTurnId,
+    historyOnly && limit === undefined ? path : undefined)
 }
 
 // Go clears a pending send only after observing its original ID. Restore it
@@ -291,7 +296,7 @@ export function restorePromptIds(history: GoCodexHistory, ids: ReadonlyMap<strin
   const bounded = boundedText(events)
   if (earlier && bounded.hasEarlier) earlier.push(...events.slice(0, events.length - bounded.events.length))
   return withEarlier({ ...history, events: bounded.events, hasEarlier: history.hasEarlier || bounded.hasEarlier },
-    earlier, history.title, history.lastFinishedTurnId)
+    earlier, history.title, history.lastFinishedTurnId, history.pictureCwd)
 }
 
 export function goAcpHistory(value: unknown, cwd: string) {

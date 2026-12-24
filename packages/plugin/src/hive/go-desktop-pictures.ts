@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto'
 import { open, realpath, type FileHandle } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join, relative, resolve } from 'node:path'
+import { join, relative, resolve, toNamespacedPath } from 'node:path'
 import { array, record, string, type JsonRecord } from '../virtual-harness-core.js'
-import { goImageLimits } from './go-images.js'
+import { archivedCodexPrefix } from './codex-observers.js'
+import { goImageLimits, goPictureBytes } from './go-images.js'
 import { GoPictures } from './go-pictures.js'
 
 // The desktop App Server returns localImage markers on thread/turns/list.
@@ -18,10 +19,37 @@ function parseLine(line: Buffer) {
   try { return record(JSON.parse(line.toString('utf8'))) } catch { return {} }
 }
 
+// Codex can append the opening marker to a text block and prepend the
+// closing marker to the next one. Never strip a literal example or use a
+// path as a file name. Only a complete pair around an actual image counts.
+function promptParts(blocks: JsonRecord[]) {
+  const text = blocks.map(b => b.type === 'text' || b.type === 'input_text' ? string(b.text) ?? '' : '')
+  const names = new Map<number, string>()
+  for (const [i, block] of blocks.entries()) {
+    if (block.type !== 'input_image' && block.type !== 'localImage' && block.type !== 'image') continue
+    const before = text[i - 1] ?? ''
+    const after = text[i + 1] ?? ''
+    const start = /<image(?: name=(?:"\[Image #\d+\]"|\[Image #\d+\]) path="([^"\r\n]+)")?>\s*$/u.exec(before)
+    const end = /^\s*<\/image>/u.exec(after)
+    if (!start || !end) continue
+    text[i - 1] = before.slice(0, start.index)
+    text[i + 1] = after.slice(end[0].length)
+    if (start[1]) names.set(i, start[1])
+  }
+  return { text: text.join(''), names }
+}
+
+function candidate(line: Buffer) {
+  const head = line.subarray(0, 256)
+  return head.includes('"session_meta"') || (head.includes('"response_item"') &&
+    line.includes('"input_image"') && line.includes('"user"'))
+}
+
 // Stream bounded lines. Tool output and very large records are discarded
 // before parsing. Never hold a whole conversation while loading a picture.
 async function *lines(file: FileHandle, check: () => void) {
-  const max = 8 * 1024 * 1024
+  // Four valid 2 MiB thumbnails can exceed 8 MiB when base64 encoded.
+  const max = goImageLimits.maxImagesPerMessage * Math.ceil(goPictureBytes / 3) * 4 + 1024 * 1024
   const buffer = Buffer.alloc(512 * 1024)
   let pending: Buffer[] = []
   let length = 0
@@ -42,24 +70,30 @@ async function *lines(file: FileHandle, check: () => void) {
       }
       if (length <= max) {
         const line = pending.length ? Buffer.concat([...pending, part], length) : part
-        const head = line.subarray(0, 256)
-        if (head.includes('"session_meta"') || (head.includes('"response_item"') &&
-          head.includes('"user"') && line.includes('"input_image"'))) yield parseLine(line)
+        if (candidate(line)) yield parseLine(line)
       }
       pending = []
       length = 0
       start = end + 1
     }
   }
+  if (length && length <= max) {
+    const line = Buffer.concat(pending, length)
+    if (candidate(line)) yield parseLine(line)
+  }
 }
 
-async function rollout(path: unknown, threadId: string) {
+async function rollout(path: unknown, threadId: string, archived: boolean) {
   if (typeof path !== 'string' || !/^[a-f0-9-]{36}$/i.test(threadId)) return
-  const sessions = join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'sessions')
+  const sessions = join(process.env.CODEX_HOME || join(homedir(), '.codex'), archived ? 'archived_sessions' : 'sessions')
   const valid = (root: string, target: string) => {
-    const name = relative(root, target).replaceAll('\\', '/')
-    return /^\d{4}\/\d{2}\/\d{2}\/rollout-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-[a-f0-9-]{36}\.jsonl$/i.test(name) &&
-      name.endsWith('-' + threadId + '.jsonl')
+    // Windows App Server may return a namespaced drive path while CODEX_HOME
+    // uses ordinary drive syntax. Apply the same comparison before and after
+    // realpath; never drop the root, filename, or session identity checks.
+    const name = relative(toNamespacedPath(root), toNamespacedPath(target)).replaceAll('\\', '/')
+    const leaf = archived ? name : name.replace(/^\d{4}\/\d{2}\/\d{2}\//u, '')
+    return (archived || leaf !== name) && /^rollout-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-[a-f0-9-]{36}\.jsonl$/i.test(leaf)
+      && leaf.endsWith('-' + threadId + '.jsonl')
   }
   if (!valid(resolve(sessions), resolve(path))) return
   const file = await realpath(path)
@@ -68,18 +102,22 @@ async function rollout(path: unknown, threadId: string) {
 }
 
 export class GoDesktopPictures {
-  private readonly cache = new GoPictures()
   private readonly references = new Map<string, { key: string; embedded?: string }>()
   private readonly scans = new Map<string, Promise<void>>()
 
+  constructor(private readonly cache = new GoPictures()) {}
+
   project(key: string, content: unknown) {
     const blocks = array(content).map(record)
-    const text = blocks.filter(b => b.type === 'text' || b.type === 'input_text').map(b => string(b.text) ?? '').join('')
+    const { text } = promptParts(blocks)
     const refs: JsonRecord[] = []
+    let index = 0
     for (const block of blocks) {
       if (refs.length >= goImageLimits.maxImagesPerMessage) break
+      if (block.type !== 'localImage' && block.type !== 'input_image' && block.type !== 'image') continue
+      const ordinal = index++
       if (block.type === 'localImage' && typeof block.path === 'string' && block.path) {
-        const id = marker(key, text, block.path, refs.length)
+        const id = marker(key, text, block.path, ordinal)
         if (!this.references.has(id)) this.references.set(id, { key })
         refs.push({ id })
       } else {
@@ -117,8 +155,10 @@ export class GoDesktopPictures {
   }
 
   private async scan(key: string, path: unknown, check: () => void, target?: string) {
-    const threadId = key.slice('codex/'.length)
-    const file = await rollout(path, threadId)
+    const alias = key.slice('codex/'.length)
+    const archived = alias.startsWith(archivedCodexPrefix)
+    const threadId = archived ? alias.slice(archivedCodexPrefix.length) : alias
+    const file = await rollout(path, threadId, archived)
     if (!file) return
     try {
       let authorized = false
@@ -131,23 +171,22 @@ export class GoDesktopPictures {
         }
         if (!authorized || line.type !== 'response_item' || payload.type !== 'message' || payload.role !== 'user') continue
         const blocks = array(payload.content).map(record)
-        const text = blocks.filter(b => b.type === 'input_text' &&
-          !/^<image name=\[Image #\d+\] path="[^"\r\n]+">$|^<\/image>$/u.test(String(b.text)))
-          .map(b => string(b.text) ?? '').join('')
+        const { text, names } = promptParts(blocks)
         let index = 0
         for (const [i, block] of blocks.entries()) {
           if (block.type !== 'input_image') continue
           const ordinal = index++
-          const name = /^<image name=\[Image #\d+\] path="([^"\r\n]+)">$/u.exec(String(blocks[i - 1]?.text))?.[1]
-          if (name && blocks[i + 1]?.text !== '</image>') continue
+          const name = names.get(i)
           const token = name ? marker(key, text, name, ordinal) : undefined
-          if (token && (!this.has(key, token) || (target && target !== token))) continue
-          const stored = this.cache.project(key, [block])[0]
+          const local = token && this.has(key, token) && (!target || target === token)
+          // A paged App Server may return inline data for an image that
+          // also has a path marker on disk. Refill by its exact scoped hash.
+          const stored = this.cache.project(key, [block], hash =>
+            !!local || ((!target || target === hash) && this.has(key, hash)))[0]
           if (!stored) continue
-          const id = token ?? String(stored.id)
-          const ref = this.references.get(id)
+          const ref = local && token ? this.references.get(token) : undefined
           if (ref?.key === key) ref.embedded = String(stored.id)
-          if (id === target) return
+          if (target && (token === target || stored.id === target)) return
         }
       }
     } finally { await file.close() }
