@@ -84014,6 +84014,22 @@ var RemoteSessionHistoryCache = class {
   }
 };
 var CodexSessionHistoryCache = class _CodexSessionHistoryCache {
+  // A live tool can emit many replacements that collapse into one history
+  // record. Preserve the published tail across carrier changes on this Host.
+  journals = /* @__PURE__ */ new Map();
+  openJournal(threadId, nativeCursor) {
+    const cursor3 = Math.max(nativeCursor, this.journals.get(threadId)?.cursor ?? -1);
+    const offset2 = nativeCursor < 0 ? 0 : cursor3 - nativeCursor;
+    touchLru(this.journals, threadId, { cursor: cursor3, offset: offset2 }, MAX_INVALIDATION_KEYS);
+    return offset2;
+  }
+  advanceJournal(threadId, seq) {
+    const journal = this.journals.get(threadId);
+    if (journal !== void 0) journal.cursor = Math.max(journal.cursor, seq);
+  }
+  journalOffset(threadId) {
+    return this.journals.get(threadId)?.offset ?? 0;
+  }
   threads = /* @__PURE__ */ new Map();
   pendingPages = /* @__PURE__ */ new Map();
   invalidatedAt = /* @__PURE__ */ new Map();
@@ -84136,11 +84152,13 @@ var CodexSessionHistoryCache = class _CodexSessionHistoryCache {
   }
   removeThread(threadId) {
     this.invalidateThread(threadId);
+    this.journals.delete(threadId);
     this.threads.delete(threadId);
   }
   clear() {
     this.minValidEpoch = ++this.epoch;
     this.invalidatedAt.clear();
+    this.journals.clear();
     this.threads.clear();
     for (const pending of this.pendingPages.values()) {
       pending.settled = true;
@@ -85096,6 +85114,10 @@ function acpPermissionsProjection(preset) {
     currentValue: preset ?? "Host settings (not reported)"
   };
 }
+function acpPermissionCatalog() {
+  const { options } = acpPermissionsProjection(void 0);
+  return { options, defaultOptions: options.filter((option) => option.value === "workspace-write"), defaultPreset: "workspace-write" };
+}
 
 // packages/plugin/src/acp/virtual-event-carrier.ts
 var AcpEventCarrier = class {
@@ -85831,7 +85853,7 @@ var AcpHistoryAccumulator = class {
   emittedCount = 0;
   turn = 0;
   step = 1;
-  afterTools = false;
+  advanceStep = false;
   pending;
   toolPendingBytes = 0;
   truncated = false;
@@ -85857,7 +85879,18 @@ var AcpHistoryAccumulator = class {
       const raw = update.content ?? update.text;
       const messageId = role2 === "assistant" ? sanitizeAcpMessageId(update.messageId) : void 0;
       const blocks = typeof raw === "string" ? [{ type: "text", text: raw }] : acpContentBlocks(raw);
-      if (kind === "agent_message" && !blocks.some((block) => block.type === "image")) return true;
+      if (role2 === "assistant" && messageId && this.pending?.messageId && messageId !== this.pending.messageId) {
+        this.flushMessage();
+        this.advanceStep = true;
+      }
+      if (kind === "agent_message" && this.pending?.role === "assistant" && blocks.length === 1) {
+        const text = blocks[0]?.text;
+        const previous = this.pending.content.filter((block) => block.type === "text").map((block) => block.text).join("");
+        if (typeof text === "string" && previous && text.startsWith(previous)) {
+          if (text === previous) return true;
+          blocks[0] = { type: "text", text: text.slice(previous.length) };
+        }
+      }
       for (const block of blocks) {
         if (!this.appendMessageBlock(role2, block, thought, messageId)) return false;
       }
@@ -85868,7 +85901,7 @@ var AcpHistoryAccumulator = class {
       this.flushMessage();
       if (!this.turn) this.startNewTurn(false);
       if (this.reachedPageEnd) return true;
-      this.afterTools = true;
+      this.advanceStep = true;
       let tool = this.tools.get(toolCallId);
       if (!tool) {
         tool = {
@@ -85952,11 +85985,11 @@ var AcpHistoryAccumulator = class {
     if (this.reachedPageEnd) return true;
     if (this.pending && this.pending.role !== role2) this.flushMessage();
     this.flushTools();
-    if (role2 === "assistant" && this.afterTools) {
+    if (role2 === "assistant" && this.advanceStep) {
       this.pushEvent("step/end", { turn: this.turn, step: this.step });
       this.step++;
       this.pushEvent("step/start", { turn: this.turn, step: this.step });
-      this.afterTools = false;
+      this.advanceStep = false;
     }
     this.pending ??= { role: role2, content: [], bytes: MESSAGE_ENVELOPE_OVERHEAD_BYTES };
     if (role2 === "assistant" && messageId !== void 0) {
@@ -86067,7 +86100,7 @@ var AcpHistoryAccumulator = class {
     }
     this.tools.clear();
     this.toolPendingBytes = 0;
-    this.afterTools = false;
+    this.advanceStep = false;
   }
   startNewTurn(resetStep) {
     this.endTurn();
@@ -86144,13 +86177,30 @@ var AcpLiveProjection = class {
     return void 0;
   }
   createFollowState(session2, queue, hasConsumer, stepOpen) {
+    const turn = Math.max(0, ...session2.events.map(({ event: event2 }) => {
+      const data2 = record5(event2.data);
+      return typeof data2.turn === "number" ? data2.turn : 0;
+    }));
+    let step = 1;
+    let advanceStep = false;
+    if (stepOpen) {
+      for (const { event: event2 } of session2.events) {
+        const data2 = record5(event2.data);
+        if (data2.turn !== turn) continue;
+        if (typeof data2.step === "number") step = data2.step;
+        if (event2.type === "step/start") advanceStep = false;
+        if (event2.type === "assistant/message" || event2.type === "tool/call" || event2.type === "tool/result") advanceStep = true;
+      }
+    }
     return {
       sessionId: session2.sessionId,
       acpSessionId: session2.acpSessionId,
       queue,
       hasConsumer,
       nextSeq: session2.events.length === 0 ? 0 : Math.max(...session2.events.map((entry2) => entry2.event.seq)) + 1,
-      turn: Math.max(0, ...session2.events.map((entry2) => isRecord6(entry2.event.data) && typeof entry2.event.data.turn === "number" ? entry2.event.data.turn : 0)),
+      turn,
+      step,
+      advanceStep,
       stepOpen,
       streamActive: false,
       assistantStreamRevision: 0,
@@ -86162,7 +86212,7 @@ var AcpLiveProjection = class {
     };
   }
   snapshotFrame(session2, history2, follow) {
-    const step = this.context.backend === "pi" ? follow.piStep ?? 1 : 1;
+    const step = follow.step;
     const assistantStream = follow.assistantAttempt === void 0 ? { revision: follow.assistantStreamRevision } : {
       revision: follow.assistantStreamRevision,
       activeAttempt: {
@@ -86210,7 +86260,7 @@ var AcpLiveProjection = class {
     await this.context.hydrateSession(session2);
     this.context.rememberOpenedSession?.(sessionId);
     const existing = this.findFollow(sessionId);
-    const step = this.context.backend === "pi" ? existing?.piStep ?? 1 : 1;
+    const step = existing?.step ?? 1;
     const existingAssistantStream = existing?.assistantAttempt === void 0 ? void 0 : {
       revision: existing.assistantStreamRevision,
       activeAttempt: {
@@ -86412,6 +86462,12 @@ var AcpLiveProjection = class {
     if (kind === "agent_message_chunk" || kind === "agent_message") {
       const text = extractText(update);
       if (text === void 0 || text.length === 0) return;
+      this.prepareMessage(follow, update);
+      if (kind === "agent_message" && follow.accumulatedText && text.startsWith(follow.accumulatedText)) {
+        const suffix = text.slice(follow.accumulatedText.length);
+        if (suffix) this.appendAssistantDelta(follow, suffix);
+        return;
+      }
       this.appendAssistantDelta(follow, text);
       return;
     }
@@ -86441,12 +86497,12 @@ var AcpLiveProjection = class {
         }
         if (!terminal && status2 !== "in_progress") return;
         if (!follow.activeToolCalls.has(callId2)) {
-          this.ensurePiStep(follow, false);
-          this.finishPiAssistant(follow);
-          follow.piAfterTools = true;
+          this.ensureStep(follow, false);
+          this.finishAssistant(follow);
+          follow.advanceStep = true;
           this.pushEvent(follow, "tool/call", {
             turn: follow.turn,
-            step: follow.piStep ?? 1,
+            step: follow.step,
             callId: callId2,
             toolCallId: callId2,
             name: call3.name,
@@ -86464,7 +86520,7 @@ var AcpLiveProjection = class {
           }] : output2.content;
           this.pushEvent(follow, "tool/result", {
             turn: follow.turn,
-            step: follow.piStep ?? 1,
+            step: follow.step,
             message: {
               id: `${callId2}:result`,
               role: "user",
@@ -86507,15 +86563,12 @@ var AcpLiveProjection = class {
           if (session2 !== void 0) session2.updatedAt = Date.now();
           return;
         }
-        if (!follow.stepOpen) {
-          follow.turn += 1;
-          follow.stepOpen = true;
-          this.pushEvent(follow, "turn/start", { turn: follow.turn });
-          this.pushEvent(follow, "step/start", { turn: follow.turn, step: 1 });
-        }
+        this.ensureStep(follow, false);
+        this.finishAssistant(follow);
+        follow.advanceStep = true;
         this.pushEvent(follow, "tool/call", {
           turn: follow.turn,
-          step: 1,
+          step: follow.step,
           callId: callId2,
           name: call2.name,
           arguments: toolCallArguments(call2, update),
@@ -86537,7 +86590,7 @@ var AcpLiveProjection = class {
         }] : typeof update.rawOutput === "string" && update.rawOutput.length > 0 ? [{ type: "text", text: update.rawOutput }] : update.rawOutput !== void 0 && update.rawOutput !== null ? [{ type: "text", text: JSON.stringify(update.rawOutput) }] : [];
         this.pushEvent(follow, "tool/result", {
           turn: follow.turn,
-          step: 1,
+          step: follow.step,
           message: {
             id: `${callId2}:result`,
             role: "user",
@@ -86560,6 +86613,7 @@ var AcpLiveProjection = class {
     if (kind === "agent_thought_chunk" || kind === "agent_thought") {
       const text = extractText(update);
       if (text === void 0 || text.length === 0) return;
+      this.prepareMessage(follow, update);
       this.appendReasoningDelta(follow, text);
       return;
     }
@@ -86586,11 +86640,6 @@ var AcpLiveProjection = class {
   acceptApproval(follow, params, method) {
     const requestHandle = string4(params.requestHandle);
     if (requestHandle === void 0) return;
-    const currentPermission = this.context.permissionSelection(follow.sessionId);
-    if (currentPermission === "danger-full-access" && method === "session/request_permission") {
-      void this.context.client.respond(requestHandle, "allow-once").catch(() => void 0);
-      return;
-    }
     this.context.pendingApprovals.set(requestHandle, { requestHandle, sessionId: follow.sessionId });
     const toolName = method === "cursor/create_plan" ? string4(params.name) ?? "plan" : method === "cursor/ask_question" ? string4(params.title) ?? "question" : string4(params.toolName) ?? string4(record5(params.toolCall).title) ?? "permission";
     const reason = method === "cursor/create_plan" ? string4(params.overview) ?? string4(params.plan) : method === "cursor/ask_question" ? summarizeQuestions(params) : string4(params.reason) ?? string4(record5(record5(params.toolCall).rawInput).message);
@@ -86614,7 +86663,7 @@ var AcpLiveProjection = class {
     let attempt = follow.assistantAttempt;
     if (attempt === void 0) {
       attempt = {
-        attemptId: this.context.backend === "pi" ? `pi-attempt:${follow.sessionId}:${follow.turn}:${follow.piStep ?? 1}:${follow.nextSeq}` : `cursor-attempt:${follow.turn}:${follow.nextSeq}`,
+        attemptId: this.context.backend === "pi" ? `pi-attempt:${follow.sessionId}:${follow.turn}:${follow.step}:${follow.nextSeq}` : `cursor-attempt:${follow.turn}:${follow.nextSeq}`,
         startedAfterSeq: follow.nextSeq - 1,
         nextIndex: 0,
         stream: []
@@ -86629,7 +86678,7 @@ var AcpLiveProjection = class {
           revision: follow.assistantStreamRevision,
           startedAfterSeq: attempt.startedAfterSeq,
           turn: follow.turn,
-          step: this.context.backend === "pi" ? follow.piStep ?? 1 : 1
+          step: follow.step
         }
       });
     }
@@ -86666,13 +86715,7 @@ var AcpLiveProjection = class {
     });
   }
   appendAssistantDelta(follow, delta) {
-    if (this.context.backend === "pi") this.ensurePiStep(follow, true);
-    if (!follow.stepOpen) {
-      follow.turn += 1;
-      follow.stepOpen = true;
-      this.pushEvent(follow, "turn/start", { turn: follow.turn });
-      this.pushEvent(follow, "step/start", { turn: follow.turn, step: 1 });
-    }
+    this.ensureStep(follow, true);
     if (follow.blockIndex === void 0) {
       follow.blockIndex = (follow.reasoningBlockIndex ?? -1) + 1;
       follow.streamActive = true;
@@ -86682,17 +86725,8 @@ var AcpLiveProjection = class {
     this.pushAssistantChunk(follow, { type: "text-delta", index: follow.blockIndex, text: delta });
   }
   appendReasoningDelta(follow, delta) {
-    if (this.context.backend === "pi") {
-      this.ensurePiStep(follow, true);
-      follow.piReasoning = (follow.piReasoning ?? "") + delta;
-    }
+    this.ensureStep(follow, true);
     follow.accumulatedReasoning = (follow.accumulatedReasoning ?? "") + delta;
-    if (!follow.stepOpen) {
-      follow.turn += 1;
-      follow.stepOpen = true;
-      this.pushEvent(follow, "turn/start", { turn: follow.turn });
-      this.pushEvent(follow, "step/start", { turn: follow.turn, step: 1 });
-    }
     if (follow.reasoningBlockIndex === void 0) {
       follow.reasoningBlockIndex = (follow.blockIndex ?? -1) + 1;
       follow.streamActive = true;
@@ -86700,20 +86734,29 @@ var AcpLiveProjection = class {
     }
     this.pushAssistantChunk(follow, { type: "reasoning-delta", index: follow.reasoningBlockIndex, text: delta });
   }
-  /** Pi model steps settle before tools; a tool round does not end the turn. */
-  ensurePiStep(follow, advanceAfterTools) {
+  prepareMessage(follow, update) {
+    const id7 = sanitizeAcpMessageId(update.messageId);
+    if (id7 === void 0) return;
+    if (follow.messageId !== void 0 && id7 !== follow.messageId && follow.streamActive) {
+      this.finishAssistant(follow);
+      follow.advanceStep = true;
+    }
+    follow.messageId = id7;
+  }
+  /** Parallel tools share the previous step until the next model output. */
+  ensureStep(follow, modelOutput) {
     if (!follow.stepOpen) {
       follow.turn++;
-      follow.piStep = 1;
+      follow.step = 1;
       follow.stepOpen = true;
       this.pushEvent(follow, "turn/start", { turn: follow.turn });
       this.pushEvent(follow, "step/start", { turn: follow.turn, step: 1 });
-    } else if (advanceAfterTools && follow.piAfterTools) {
-      this.pushEvent(follow, "step/end", { turn: follow.turn, step: follow.piStep ?? 1 });
-      follow.piStep = (follow.piStep ?? 1) + 1;
-      this.pushEvent(follow, "step/start", { turn: follow.turn, step: follow.piStep });
+    } else if (modelOutput && follow.advanceStep) {
+      this.pushEvent(follow, "step/end", { turn: follow.turn, step: follow.step });
+      follow.step += 1;
+      this.pushEvent(follow, "step/start", { turn: follow.turn, step: follow.step });
     }
-    if (advanceAfterTools) follow.piAfterTools = false;
+    if (modelOutput) follow.advanceStep = false;
   }
   finishReason(outcome) {
     if (outcome.kind === "error") return { kind: "error", failure: outcome.error };
@@ -86725,11 +86768,11 @@ var AcpLiveProjection = class {
     }
     return { kind: outcome.kind === "max-tokens" ? "max-tokens" : "stop" };
   }
-  finishPiAssistant(follow, outcome = { kind: "completed" }, usage) {
+  finishAssistant(follow, outcome = { kind: "completed" }, usage) {
     if (!follow.streamActive) return;
     const isPi = this.context.backend === "pi";
-    const step = isPi ? follow.piStep ?? 1 : 1;
-    const reasoningText = follow.accumulatedReasoning ?? follow.piReasoning ?? "";
+    const step = follow.step;
+    const reasoningText = follow.accumulatedReasoning ?? "";
     const blocks = [
       { index: follow.reasoningBlockIndex, type: "reasoning", text: reasoningText },
       { index: follow.blockIndex, type: "text", text: follow.accumulatedText }
@@ -86742,8 +86785,9 @@ var AcpLiveProjection = class {
     const seq = this.pushEvent(follow, "assistant/message", {
       turn: follow.turn,
       step,
+      ...follow.messageId === void 0 ? {} : { acpMessageId: follow.messageId },
       message: {
-        id: isPi ? `${follow.sessionId}:${follow.turn}:${step}` : `${follow.sessionId}:${follow.turn}`,
+        id: isPi || step > 1 ? `${follow.sessionId}:${follow.turn}:${step}` : `${follow.sessionId}:${follow.turn}`,
         role: "assistant",
         content: blocks.map(({ type, text }) => ({ type, text })),
         source: { kind: "model", provider: selection.provider, model: selection.model },
@@ -86758,15 +86802,14 @@ var AcpLiveProjection = class {
     follow.reasoningBlockIndex = void 0;
     follow.accumulatedText = "";
     follow.accumulatedReasoning = "";
-    follow.piReasoning = "";
+    follow.messageId = void 0;
   }
   closeFollowAfterRemoteStreamClosed(follow, outcome = { kind: "completed" }, remoteClosed = false, usage) {
     if (follow.closed) return;
     const session2 = this.context.sessions.get(follow.sessionId);
     if (session2 !== void 0) session2.running = false;
-    const isPi = this.context.backend === "pi";
-    const step = isPi ? follow.piStep ?? 1 : 1;
-    this.finishPiAssistant(follow, outcome, usage);
+    const step = follow.step;
+    this.finishAssistant(follow, outcome, usage);
     if (follow.stepOpen) {
       this.pushEvent(follow, "step/end", { turn: follow.turn, step });
       this.pushEvent(follow, "turn/end", {
@@ -86776,10 +86819,8 @@ var AcpLiveProjection = class {
       });
     }
     follow.stepOpen = false;
-    if (isPi) {
-      follow.piStep = 1;
-      follow.piAfterTools = false;
-    }
+    follow.step = 1;
+    follow.advanceStep = false;
     follow.piToolOutputs.clear();
     follow.piToolCalls.clear();
     follow.activeToolCalls.clear();
@@ -87310,6 +87351,7 @@ var AcpPromptCommands = class {
     this.ctx = ctx;
   }
   commandSeq = 0;
+  permissionChanges = /* @__PURE__ */ new Set();
   async prompt(request2, signal) {
     const session2 = this.ctx.lookupSession(extractSessionId(request2));
     if (session2 === void 0) return failure2("session-not-found", "The Session was not found.");
@@ -87473,7 +87515,28 @@ var AcpPromptCommands = class {
   permissionsProjection(sessionId) {
     return acpPermissionsProjection(this.permissionSelection(sessionId));
   }
-  setPermissionSelection(sessionId, preset) {
+  async setPermissionSelection(sessionId, preset, signal) {
+    const resolved = this.ctx.resolveSessionId(sessionId);
+    const session2 = this.ctx.sessions.get(resolved);
+    if (this.ctx.isClosed() || !session2 || !this.ctx.client.selectPermission) throw new Error("ACP permission selection is unavailable.");
+    if (this.permissionChanges.has(resolved)) throw new Error("An ACP permission change is already pending.");
+    this.permissionChanges.add(resolved);
+    try {
+      const result = await this.ctx.client.selectPermission(nativeAcpId(resolved, this.ctx.backend), this.ctx.backend, preset, signal);
+      signal?.throwIfAborted();
+      if (this.ctx.isClosed() || this.ctx.sessions.get(resolved) !== session2) throw new Error("The ACP session changed.");
+      const effective = record5(result).preset;
+      if (typeof effective !== "string" || !isAcpPermissionPreset(effective)) throw new Error("The Host did not confirm the ACP permission preset.");
+      this.publishPermission(sessionId, effective);
+    } catch (error62) {
+      if (!this.ctx.isClosed() && this.ctx.sessions.get(resolved) === session2 && this.permissionSelection(sessionId) !== void 0) this.publishPermission(sessionId, void 0);
+      throw error62;
+    } finally {
+      this.permissionChanges.delete(resolved);
+    }
+    if (this.permissionSelection(sessionId) !== preset) throw new Error("The Host did not apply the requested ACP permission preset.");
+  }
+  publishPermission(sessionId, preset) {
     const resolved = this.ctx.resolveSessionId(sessionId);
     if (preset === void 0) {
       this.ctx.selectedPermissions.delete(resolved);
@@ -87487,17 +87550,14 @@ var AcpPromptCommands = class {
     if (resolved !== sessionId) this.ctx.events.publishProjection(sessionId, "permissions", this.permissionsProjection(resolved), seq);
     const session2 = this.ctx.sessions.get(resolved);
     if (session2 !== void 0) this.ctx.syncSessionCache(session2);
-    if (this.ctx.client.selectPermission) {
-      void this.ctx.client.selectPermission(nativeAcpId(resolved, this.ctx.backend), this.ctx.backend, preset ?? "workspace-write").catch(() => void 0);
-    }
   }
   async commandList(args) {
-    const rawId = extractSessionId(args);
+    const rawId = string4(args.agentId) ?? extractSessionId(args);
     const sessionId = rawId ? this.ctx.resolveSessionId(rawId) : void 0;
     const session2 = sessionId ? this.ctx.sessions.get(sessionId) : void 0;
     const base = [{
       name: "permission",
-      description: `Switch the ${this.ctx.backendLabel()} Remote sandbox mode and approval policy`,
+      description: `Switch the ${this.ctx.backendLabel()} Remote tool approval policy`,
       input: { hint: "<preset>" }
     }];
     const remote = await this.loadRemoteCommands(sessionId, session2);
@@ -87519,7 +87579,12 @@ var AcpPromptCommands = class {
     const session2 = this.ctx.sessions.get(sessionId);
     const line = requiredString(args.line, "command line").trim();
     const permissionMatch = /^\/permission(?:\s+([\s\S]*))?$/u.exec(line);
-    if (permissionMatch !== null) return this.executePermissionCommand(sessionId, permissionMatch[1] ?? "");
+    if (permissionMatch !== null) {
+      if ([args.attachments, args.images].some((list2) => list2 !== void 0 && (!Array.isArray(list2) || list2.length > 0))) {
+        throw new Error("ACP permission commands do not accept attachments.");
+      }
+      return this.executePermissionCommand(sessionId, permissionMatch[1] ?? "", signal);
+    }
     const slashMatch = /^\/([a-zA-Z0-9_-]+)(?:\s+([\s\S]*))?$/u.exec(line);
     if (slashMatch === null || session2 === void 0) return void 0;
     const commandName = slashMatch[1].toLowerCase();
@@ -87529,7 +87594,7 @@ var AcpPromptCommands = class {
     await this.prompt({ sessionId, content: [{ type: "text", text: line }] }, signal ?? new AbortController().signal);
     return { commandId, result: { kind: "success", text: `Ran ${line}` } };
   }
-  executePermissionCommand(sessionId, rawArg) {
+  async executePermissionCommand(sessionId, rawArg, signal) {
     const commandId = `acp-permission:${++this.commandSeq}`;
     const requested = rawArg.trim();
     if (requested === "") {
@@ -87538,7 +87603,7 @@ var AcpPromptCommands = class {
     if (!isAcpPermissionPreset(requested)) {
       return { commandId, result: { kind: "error", text: `unknown preset "${requested}" (available: workspace-write, danger-full-access)` } };
     }
-    this.setPermissionSelection(sessionId, requested);
+    await this.setPermissionSelection(sessionId, requested, signal);
     return { commandId, result: { kind: "success", text: `preset ${requested}` } };
   }
   async hostSessionModels(sessionId) {
@@ -87591,7 +87656,6 @@ var ALLOWED_HOST_CARRIER_DISPATCH_PREFIXES = [
 ];
 var ALLOWED_HOST_CARRIER_DISPATCH_EXACT = /* @__PURE__ */ new Set([
   "pluginInventory/list",
-  "permissionPresets/catalog",
   "speech/catalog",
   "speech/transcribe",
   "speech/prepare",
@@ -87645,12 +87709,12 @@ async function handleSessionModels(ctx, args) {
     return failure2("model-unavailable", "The Host model catalog is unavailable.");
   }
 }
-function handleSelectPermission(ctx, args) {
+async function handleSelectPermission(ctx, args, signal) {
   const req = requestArg(args);
   const sessionId = ctx.workspaceSessions.resolveSessionId(extractSessionId(req));
   const preset = requiredString(req.preset, "preset");
   if (!isAcpPermissionPreset(preset)) return failure2("invalid-preset", `unknown preset "${preset}"`);
-  ctx.promptCommands.setPermissionSelection(sessionId, preset);
+  await ctx.promptCommands.setPermissionSelection(sessionId, preset, signal);
   return success2({ preset });
 }
 var ACP_VIRTUAL_RPC_HANDLERS = Object.freeze({
@@ -87691,7 +87755,8 @@ var ACP_VIRTUAL_RPC_HANDLERS = Object.freeze({
   "models/catalog": (ctx) => handleModelCatalog(ctx),
   "session/models": (ctx, args) => handleSessionModels(ctx, args),
   "session/selectModel": (ctx, args) => ctx.promptCommands.selectModel(requestArg(args)),
-  "session/selectPermission": (ctx, args) => handleSelectPermission(ctx, args),
+  "permissionPresets/catalog": () => acpPermissionCatalog(),
+  "session/selectPermission": handleSelectPermission,
   "session/initializeDefaultModel": () => success2(void 0),
   "models/initializeDefaultModel": () => success2(void 0),
   // Workspace paths, host metadata, skills, jobs & commands
@@ -88274,11 +88339,11 @@ var AcpVirtualHarness = class _AcpVirtualHarness {
       emitApproval: (input4) => owner.events.emitApproval(input4),
       modelSelection: (sessionId) => owner.promptCommands.modelSelection(sessionId),
       permissionsProjection: (sessionId) => owner.promptCommands.permissionsProjection(sessionId),
-      permissionSelection: (sessionId) => owner.promptCommands.permissionSelection(sessionId),
       rememberOpenedSession: (sessionId) => owner.workspaceSessions.rememberOpenedSession(sessionId),
       syncSessionCache: (session2, appendedEvent) => owner.history.syncSessionCache(session2, appendedEvent)
     });
     this.promptCommands = new AcpPromptCommands({
+      isClosed: () => owner.closed,
       client: this.client,
       backend: this.backend,
       sessions: this.sessions,
@@ -91508,20 +91573,32 @@ function codexPromptInput(content) {
   }
   return input4;
 }
+function permissionOptions() {
+  return [
+    {
+      value: "workspace-write",
+      name: "workspace-write",
+      description: "Write inside the workspace; wider command and file access requires one-time approval."
+    },
+    {
+      value: "danger-full-access",
+      name: "danger-full-access",
+      description: "Full Host file access without approval prompts for subsequent turns in this virtual Session."
+    }
+  ];
+}
+function codexPermissionCatalog() {
+  const options = permissionOptions();
+  return {
+    options,
+    defaultOptions: options.filter((option) => option.value === CODEX_DEFAULT_PERMISSION),
+    defaultPreset: CODEX_DEFAULT_PERMISSION
+  };
+}
 function codexPermissionsProjection(preset) {
   return {
-    options: [
-      {
-        value: "workspace-write",
-        name: "workspace-write",
-        description: "Write inside the workspace; wider command and file access requires one-time approval."
-      },
-      {
-        value: "danger-full-access",
-        name: "danger-full-access",
-        description: "Full Host file access without approval prompts for subsequent turns in this virtual Session."
-      }
-    ],
+    // Older DSH clients read options from the Session instead of the catalog.
+    options: permissionOptions(),
     currentValue: preset ?? "Host settings (not reported)"
   };
 }
@@ -91654,6 +91731,22 @@ function projectTurnError(error62) {
 // packages/plugin/src/codex/virtual-history.ts
 var MAX_LIVE_TOOL_OUTPUT = 128 * 1024;
 var CODEX_PAGE_ENVELOPE_HEADROOM_BYTES = 2048;
+function shiftHistoryPage(page, offset2) {
+  if (offset2 === 0) return page;
+  return {
+    ...page,
+    cursor: page.cursor + offset2,
+    records: page.records.map((entry2) => {
+      const event2 = { ...entry2.event, seq: entry2.event.seq + offset2 };
+      if (event2.sourceEventSeqs) event2.sourceEventSeqs = event2.sourceEventSeqs.map((seq) => seq + offset2);
+      const op = event2.surfaceOp;
+      if (op && op !== "append") {
+        event2.surfaceOp = "startSeq" in op ? { op: "replace", startSeq: op.startSeq + offset2, endSeq: op.endSeq + offset2 } : { op: "replace", start: op.start + offset2, end: op.end + offset2 };
+      }
+      return { ...entry2, event: event2 };
+    })
+  };
+}
 function projectCodexNativeHistory(thread, sessionId, sessionGeneration = "legacy", cacheToolImages) {
   const entries = [];
   let seq = 0;
@@ -91691,9 +91784,20 @@ function projectCodexNativeHistory(thread, sessionId, sessionGeneration = "legac
     const nativeTurnId = typeof turn.id === "string" && turn.id.length > 0 ? turn.id : void 0;
     const time3 = normalizeTime(turn.createdAt) || normalizeTime(turn.startedAt) || normalizeTime(thread.createdAt) || Date.now();
     append("turn/start", { turn: turnNumber, ...nativeTurnId === void 0 ? {} : { nativeTurnId } }, time3);
-    append("step/start", { turn: turnNumber, step: 1 }, time3);
+    let step = 1;
+    let hasMessage = false;
+    append("step/start", { turn: turnNumber, step }, time3);
     for (let itemIndex = 0; itemIndex < turnItems.length; itemIndex += 1) {
       const item = turnItems[itemIndex];
+      if (isAssistantItem(item.type)) {
+        if (hasMessage) {
+          const boundary = normalizeTime(item.createdAt) || time3;
+          append("step/end", { turn: turnNumber, step }, boundary);
+          step += 1;
+          append("step/start", { turn: turnNumber, step }, boundary);
+        }
+        hasMessage = true;
+      }
       let toolCallSeq;
       const turnModel = projectCodexModel(turn);
       const selection = turnModel.model === void 0 ? fallbackSelection : {
@@ -91704,7 +91808,7 @@ function projectCodexNativeHistory(thread, sessionId, sessionGeneration = "legac
       for (const event2 of itemEvents(
         item,
         turnNumber,
-        1,
+        step,
         void 0,
         selection,
         sessionId,
@@ -91730,7 +91834,7 @@ function projectCodexNativeHistory(thread, sessionId, sessionGeneration = "legac
     }
     finalReply?.push(...toolImages);
     if (turnActive) continue;
-    append("step/end", { turn: turnNumber, step: 1 }, normalizeTime(turn.updatedAt) || normalizeTime(turn.completedAt) || time3);
+    append("step/end", { turn: turnNumber, step }, normalizeTime(turn.updatedAt) || normalizeTime(turn.completedAt) || time3);
     append("turn/end", {
       turn: turnNumber,
       ...nativeTurnId === void 0 ? {} : { nativeTurnId },
@@ -91843,6 +91947,9 @@ function adaptCodexHistoryPage(value, sessionGeneration) {
     header: { ...header, version: 3, isSeeded: sourceHeader.isSeeded === true },
     records
   };
+}
+function isAssistantItem(type) {
+  return type === "agentMessage" || type === "reasoning" || type === "plan" || type === "error";
 }
 function itemEvents(item, turn, step, requestId2, selection = modelSelection(), sessionId = CODEX_SESSION_PREFIX, supplementalImages = [], cacheToolImages) {
   const type = string4(item.type);
@@ -92217,7 +92324,9 @@ var CodexLiveProjection = class {
       throw error62;
     });
     const directoryPromise = this.context.models(signal).catch(() => void 0);
-    const [history2, directory] = await Promise.all([historyPromise, directoryPromise]);
+    const [page, directory] = await Promise.all([historyPromise, directoryPromise]);
+    signal.throwIfAborted();
+    const history2 = shiftHistoryPage(page, this.context.openJournal(threadId, page.cursor));
     const queue = new AsyncValueQueue(signal);
     const follow = {
       sessionId,
@@ -92225,6 +92334,7 @@ var CodexLiveProjection = class {
       queue,
       nextSeq: history2.cursor + 1,
       turn: history2.nextTurn,
+      step: 1,
       stepOpen: history2.activeTurnId !== void 0,
       goalActive: history2.goalActive,
       startedItems: /* @__PURE__ */ new Set(),
@@ -92240,6 +92350,25 @@ var CodexLiveProjection = class {
       requestId: this.context.pendingRequestIds.get(sessionId),
       ...history2.activeTurnId === void 0 ? {} : { activeTurnId: history2.activeTurnId }
     };
+    if (follow.stepOpen) {
+      for (const { event: event2 } of history2.records) {
+        const data2 = record5(event2.data);
+        if (data2.turn !== follow.turn) continue;
+        follow.step = integer2(data2.step) ?? follow.step;
+        if (event2.type === "tool/result") {
+          const callId2 = string4(record5(record5(data2.message).source).callId);
+          if (callId2 !== void 0) {
+            follow.startedItems.add(callId2);
+            follow.liveToolResultSeq.set(callId2, event2.seq);
+          }
+        }
+        if (event2.type !== "assistant/message") continue;
+        for (const id7 of follow.liveToolResultSeq.keys()) follow.completedItems.add(id7);
+        follow.liveToolResultSeq.clear();
+        if (follow.stepMessageId !== void 0) follow.completedItems.add(follow.stepMessageId);
+        follow.stepMessageId = string4(record5(data2.message).id);
+      }
+    }
     this.context.follows.add(follow);
     queue.push({
       type: "snapshot",
@@ -92321,6 +92450,10 @@ var CodexLiveProjection = class {
       return;
     }
     this.context.invalidateThreadHistory?.(follow.threadId);
+    if (frame.method === "thread/closed" || frame.method === "thread/status/changed" && record5(params.status).type === "notLoaded") {
+      this.context.setPermissionSelection(follow.sessionId, void 0);
+      return;
+    }
     if (frame.method === "dsh/goalStatus" && typeof params.goalActive === "boolean") {
       follow.goalActive = params.goalActive;
       this.context.emitRemoteEvent("api-session/status", [follow.sessionId, follow.goalActive || follow.stepOpen]);
@@ -92343,6 +92476,7 @@ var CodexLiveProjection = class {
           this.context.nextProjectionSeq()
         );
       }
+      if (follow.stepOpen && follow.activeTurnId !== void 0 && turn.id === follow.activeTurnId) return;
       this.endAssistantAttempt(follow, { kind: "abandoned" });
       this.resetLiveTurn(follow);
       follow.turn += 1;
@@ -92350,7 +92484,7 @@ var CodexLiveProjection = class {
       follow.requestId = this.context.pendingRequestIds.get(follow.sessionId);
       follow.stepOpen = true;
       this.pushEvent(follow, "turn/start", { turn: follow.turn });
-      this.pushEvent(follow, "step/start", { turn: follow.turn, step: 1 });
+      this.pushEvent(follow, "step/start", { turn: follow.turn, step: follow.step });
       this.context.emitRemoteEvent("api-session/status", [follow.sessionId, true]);
       for (const item of array2(turn.items)) this.acceptCompletedItem(follow, record5(item), false);
       return;
@@ -92500,7 +92634,7 @@ var CodexLiveProjection = class {
       this.closeAllStreamBlocks(follow);
       if (follow.streamActive) this.finishStream(follow);
       this.endAssistantAttempt(follow, { kind: "abandoned" });
-      this.pushEvent(follow, "step/end", { turn: follow.turn, step: 1 });
+      this.pushEvent(follow, "step/end", { turn: follow.turn, step: follow.step });
       follow.stepOpen = false;
     }
     this.pushEvent(follow, "turn/end", { turn: follow.turn, reason: turnEndReason(turn) });
@@ -92516,15 +92650,16 @@ var CodexLiveProjection = class {
     if (follow.completedItems.has(itemId)) return;
     const type = string4(item.type);
     if (type === "agentMessage" && !settleAssistant) return;
+    if (isAssistantItem(type)) this.prepareAssistantStep(follow, itemId);
     follow.completedItems.add(itemId);
     this.closeItemStreamBlocks(follow, itemId, itemText2(item));
-    if (type === "agentMessage" && follow.streamActive && follow.streamedBlocks.size === 0) this.finishStream(follow);
+    if (isAssistantItem(type) && follow.streamActive && follow.streamedBlocks.size === 0) this.finishStream(follow);
     const supplementalImages = type === "agentMessage" ? follow.pendingToolImages : [];
     let assistantMessageSeq;
     for (const event2 of itemEvents(
       item,
       follow.turn,
-      1,
+      follow.step,
       follow.requestId,
       this.context.modelSelection(follow.sessionId),
       follow.sessionId,
@@ -92541,7 +92676,8 @@ var CodexLiveProjection = class {
         if (event2.type === "assistant/message") assistantMessageSeq = seq;
       }
     }
-    if (type === "agentMessage" && assistantMessageSeq !== void 0) {
+    if (assistantMessageSeq !== void 0) {
+      follow.stepMessageId = itemId;
       this.endAssistantAttempt(follow, {
         kind: "committed",
         eventType: "assistant/message",
@@ -92556,6 +92692,7 @@ var CodexLiveProjection = class {
   }
   pushEvent(follow, type, data2, view2, placement) {
     const seq = follow.nextSeq++;
+    this.context.advanceJournal(follow.threadId, seq);
     const event2 = {
       type,
       seq,
@@ -92587,9 +92724,19 @@ var CodexLiveProjection = class {
       this.context.imageAttachments.set(attachmentId, { sessionId, attachment, data: data2 });
     }
   }
+  prepareAssistantStep(follow, itemId) {
+    if (follow.stepMessageId === void 0 || follow.stepMessageId === itemId) return;
+    follow.completedItems.add(follow.stepMessageId);
+    this.pushEvent(follow, "step/end", { turn: follow.turn, step: follow.step });
+    follow.step += 1;
+    follow.stepMessageId = void 0;
+    follow.nextBlockIndex = 0;
+    this.pushEvent(follow, "step/start", { turn: follow.turn, step: follow.step });
+  }
   ensureStreamBlock(follow, key, itemId, kind) {
     const current = follow.streamedBlocks.get(key);
     if (current !== void 0) return current;
+    this.prepareAssistantStep(follow, itemId);
     const block = { itemId, index: follow.nextBlockIndex++, kind, text: "" };
     follow.streamedBlocks.set(key, block);
     follow.streamActive = true;
@@ -92633,7 +92780,7 @@ var CodexLiveProjection = class {
   }
   pushAssistantChunk(follow, chunk) {
     if (this.context.sessionGeneration !== "v3") {
-      this.pushEvent(follow, "assistant/chunk", { turn: follow.turn, step: 1, chunk });
+      this.pushEvent(follow, "assistant/chunk", { turn: follow.turn, step: follow.step, chunk });
       return;
     }
     let attempt = follow.assistantAttempt;
@@ -92654,7 +92801,7 @@ var CodexLiveProjection = class {
           revision: follow.assistantStreamRevision,
           startedAfterSeq: attempt.startedAfterSeq,
           turn: follow.turn,
-          step: 1
+          step: follow.step
         }
       });
     }
@@ -92700,7 +92847,7 @@ var CodexLiveProjection = class {
     const call2 = itemEvents(
       item,
       follow.turn,
-      1,
+      follow.step,
       follow.requestId,
       this.context.modelSelection(follow.sessionId),
       follow.sessionId
@@ -92713,7 +92860,7 @@ var CodexLiveProjection = class {
   emitToolResult(follow, item, resultText) {
     const itemId = string4(item.id);
     if (itemId === void 0) return;
-    const result = toolResultEvent(item, follow.turn, 1, itemId, resultText);
+    const result = toolResultEvent(item, follow.turn, follow.step, itemId, resultText);
     this.pushToolResult(follow, itemId, result);
   }
   pushToolResult(follow, itemId, event2) {
@@ -92729,6 +92876,8 @@ var CodexLiveProjection = class {
     follow.liveToolResultSeq.set(itemId, seq);
   }
   resetLiveTurn(follow) {
+    follow.step = 1;
+    follow.stepMessageId = void 0;
     follow.startedItems.clear();
     follow.completedItems.clear();
     follow.streamedBlocks.clear();
@@ -92799,6 +92948,8 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
       get imageAttachments() {
         return owner.imageAttachments;
       },
+      openJournal: (threadId, cursor3) => owner.historyCache.openJournal(threadId, cursor3),
+      advanceJournal: (threadId, seq) => owner.historyCache.advanceJournal(threadId, seq),
       invalidateThreadHistory: (threadId) => owner.historyCache.invalidateThread(threadId)
     });
     this.events = new CodexEventCarrier({
@@ -93012,6 +93163,8 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
           return business2(success2({ items: [] }));
         case "job/kill":
           return this.hostCarrier === void 0 ? business2(success2({ outcome: "already-finished" })) : await this.hostCarrier.dispatch(endpoint, payload, signal);
+        case "permissionPresets/catalog":
+          return ok2(codexPermissionCatalog());
         case "commands/list":
           return ok2(this.commandList(args));
         case "commands/execute":
@@ -93145,11 +93298,12 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     const sessionId = requiredString2(args.agentId, "agentId");
     const threadId = nativeThreadId(sessionId);
     const line = requiredString2(args.line, "command line").trim();
-    if (!Array.isArray(args.images)) throw new Error("The CodeX command image list is required.");
+    const lists = [args.attachments, args.images].filter((value) => value !== void 0);
+    if (lists.length === 0 || !lists.every(Array.isArray)) throw new Error("The CodeX command attachment list is required.");
     const match = /^\/permission(?:\s+([\s\S]*))?$/u.exec(line);
     if (match === null) return void 0;
     const commandId = `codex-permission:${++this.commandSeq}`;
-    if (args.images.length > 0) return {
+    if (lists.some((list2) => list2.length > 0)) return {
       commandId,
       result: { kind: "error", text: "CodeX Remote permission commands do not accept attachments." }
     };
@@ -93167,8 +93321,8 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     };
     const result = await this.client.request("thread/resume", { threadId, permissionPreset: requested }, signal);
     const effective = codexPermissionPresetFromResponse(result);
-    if (effective === void 0) throw new Error("The Host did not confirm the CodeX permission preset.");
     this.setPermissionSelection(sessionId, effective);
+    if (effective === void 0) throw new Error("The Host did not confirm the CodeX permission preset.");
     if (effective !== requested) throw new Error("The Host did not apply the requested CodeX permission preset.");
     return { commandId, result: { kind: "success", text: `preset ${effective}` } };
   }
@@ -93356,14 +93510,14 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
       model: selection.model,
       permissionPreset: requestedPreset
     }, signal));
-    const permissionPreset2 = codexPermissionPresetFromResponse(result) ?? requestedPreset;
+    const permissionPreset2 = codexPermissionPresetFromResponse(result);
     const thread = { ...record5(result.thread), cwd: cwd2, turns: array2(record5(result.thread).turns) };
     const projected = projectCodexThread(thread);
     if (projected === void 0) return failure2("internal", "CodeX returned an invalid Thread.");
     this.pendingThreads.set(projected.nativeId, thread);
     this.blankThreads.add(projected.nativeId);
     this.selectedModels.set(projected.id, selection);
-    this.selectedPermissions.set(projected.id, permissionPreset2);
+    if (permissionPreset2 !== void 0) this.selectedPermissions.set(projected.id, permissionPreset2);
     void this.refreshAndPublishWorkspaces(true).catch(() => void 0);
     const seq = this.nextProjectionSeq();
     this.events.emitRemoteEvent("api-session/added", [this.sessionSummary(projected, {
@@ -93414,17 +93568,15 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
       };
     })();
     const selection = knownSelection ?? this.modelSelection(sessionId, await this.models(signal));
-    let selectedPermission = this.permissionSelection(sessionId);
     const isFreshBlankThread = this.blankThreads.has(threadId) || this.pendingThreads.has(threadId);
     if (!isFreshBlankThread) {
       const resumeResult = await this.client.request("thread/resume", {
         threadId,
         model: selection.model
       }, signal);
-      const serverPreset = codexPermissionPresetFromResponse(resumeResult);
-      if (selectedPermission === void 0 && serverPreset !== void 0) {
-        selectedPermission = serverPreset;
-        this.setPermissionSelection(sessionId, serverPreset);
+      const settings = record5(resumeResult);
+      if (["approvalPolicy", "sandbox", "sandboxPolicy", "threadSettings"].some((key) => Object.hasOwn(settings, key))) {
+        this.setPermissionSelection(sessionId, codexPermissionPresetFromResponse(settings));
       }
     }
     this.pendingRequestIds.set(sessionId, string4(request2.requestId) ?? "");
@@ -93442,8 +93594,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
       await this.client.request(mode2, {
         threadId,
         input: input4,
-        ...codexModelParams(selection),
-        ...selectedPermission === void 0 ? {} : { permissionPreset: selectedPermission }
+        ...codexModelParams(selection)
       }, signal);
     }
     this.blankThreads.delete(threadId);
@@ -93481,8 +93632,14 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
   async cancel(request2, signal) {
     const sessionId = requiredString2(request2.sessionId, "sessionId");
     const threadId = nativeThreadId(sessionId);
-    const turnId = this.activeTurnId(threadId);
-    if (turnId !== void 0) await this.client.request("turn/interrupt", { threadId, turnId }, signal);
+    let turnId = this.activeTurnId(threadId);
+    if (!turnId) {
+      this.historyCache.invalidateThread(threadId);
+      turnId = (await this.readHistoryPage(threadId, { maxMessages: 1 }, signal, false)).activeTurnId;
+      if (!turnId) return failure2("bad-request", "No active CodeX turn was found. Reopen the session to refresh its status.");
+    }
+    signal.throwIfAborted();
+    await this.client.request("turn/interrupt", { threadId, turnId }, signal);
     this.historyCache.invalidateThread(threadId);
     return success2({ accepted: true });
   }
@@ -93509,13 +93666,13 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
       blank: cursor3 < 0,
       modelSelection: this.modelSelection(sessionId, directory),
       lastPromptAt: session2.updatedAt || null,
-      asOfSeq: cursor3
+      asOfSeq: cursor3 + this.historyCache.journalOffset(threadId)
     })).projections);
   }
   async sessionPage(request2, signal) {
     const sessionId = sessionIdFromAddress2(record5(request2.address));
     try {
-      const page = await this.readHistoryPage(nativeThreadId(sessionId), {
+      const page = await this.readJournalPage(nativeThreadId(sessionId), {
         beforeSeq: optionalNonNegativeInteger(request2.beforeSeq),
         throughSeq: optionalInteger2(request2.throughSeq),
         maxMessages: optionalPositiveInteger2(request2.limit) ?? optionalPositiveInteger2(request2.maxMessages),
@@ -93533,7 +93690,16 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     for (const follow of this.follows) if (follow.threadId === threadId && follow.stepOpen) return follow.activeTurnId;
     return void 0;
   }
-  async readHistoryPage(threadId, page, signal) {
+  async readJournalPage(threadId, page, signal) {
+    const offset2 = this.historyCache.journalOffset(threadId);
+    const result = await this.readHistoryPage(threadId, {
+      ...page,
+      beforeSeq: page.beforeSeq === void 0 ? void 0 : Math.max(0, page.beforeSeq - offset2),
+      throughSeq: page.throughSeq === void 0 ? void 0 : Math.max(-1, page.throughSeq - offset2)
+    }, signal);
+    return shiftHistoryPage(result, offset2);
+  }
+  async readHistoryPage(threadId, page, signal, allowStale = true) {
     const turnWindow2 = normalizeVirtualHistoryTurnWindow(page.turnWindow);
     const boundedPage = {
       beforeSeq: page.beforeSeq,
@@ -93581,7 +93747,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
           }
         } catch (error62) {
           if (!isLegacySessionHistoryUnsupported(error62)) {
-            if (!sharedSignal.aborted && !(error62 instanceof Error && errorCode(error62) === "RESPONSE_TOO_LARGE")) {
+            if (allowStale && !sharedSignal.aborted && !(error62 instanceof Error && errorCode(error62) === "RESPONSE_TOO_LARGE")) {
               const stale = this.historyCache.getStalePage(threadId, this.sessionGeneration, boundedPage);
               if (stale !== void 0) return stale;
             }
@@ -93594,7 +93760,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
           } catch (historyError) {
             const code = historyError instanceof Error ? errorCode(historyError) : void 0;
             if (!this.blankThreads.has(threadId) || code !== "CODEX_UPSTREAM_ERROR") {
-              if (!sharedSignal.aborted) {
+              if (allowStale && !sharedSignal.aborted) {
                 const stale = this.historyCache.getStalePage(threadId, this.sessionGeneration, boundedPage);
                 if (stale !== void 0) return stale;
               }
@@ -93655,7 +93821,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     const beforeSeq = optionalNonNegativeInteger(request2.beforeSeq);
     let history2;
     try {
-      history2 = await this.readHistoryPage(nativeThreadId(sessionId), {
+      history2 = await this.readJournalPage(nativeThreadId(sessionId), {
         beforeSeq,
         throughSeq: optionalInteger2(request2.throughSeq),
         maxMessages: optionalPositiveInteger2(request2.maxMessages) ?? optionalPositiveInteger2(request2.limit),
@@ -125982,6 +126148,8 @@ async function hydrateTranscriptRecords(conversationId, sessionId, records, opti
   const events = [];
   let currentTurn = 0;
   let turnOpen = false;
+  let step = 1;
+  let hasReply = false;
   for (let index = 0; index < records.length; index += 1) {
     options.signal?.throwIfAborted();
     const entry2 = records[index];
@@ -126008,7 +126176,7 @@ async function hydrateTranscriptRecords(conversationId, sessionId, records, opti
       currentTurn = entry2.offset + 1;
       turnOpen = true;
       push2("turn/start", { turn: currentTurn }, time3);
-      push2("step/start", { turn: currentTurn, step: 1 }, time3);
+      push2("step/start", { turn: currentTurn, step }, time3);
       const text = cleanUserPrompt(record15.content);
       const images = (await Promise.all(agyImageReferences(record15.content ?? "").map((path) => options.readImage(conversationId, path)))).filter((image) => image !== void 0);
       push2("user/message", {
@@ -126022,7 +126190,13 @@ async function hydrateTranscriptRecords(conversationId, sessionId, records, opti
         currentTurn = entry2.offset + 1;
         turnOpen = true;
         push2("turn/start", { turn: currentTurn }, time3);
-        push2("step/start", { turn: currentTurn, step: 1 }, time3);
+        push2("step/start", { turn: currentTurn, step }, time3);
+      }
+      if (hasReply) {
+        push2("step/end", { turn: currentTurn, step }, time3);
+        step += 1;
+        push2("step/start", { turn: currentTurn, step }, time3);
+        hasReply = false;
       }
       if (Array.isArray(record15.tool_calls)) {
         const seenNames = /* @__PURE__ */ new Map();
@@ -126034,7 +126208,7 @@ async function hydrateTranscriptRecords(conversationId, sessionId, records, opti
           const isError = call2.status === "ERROR";
           push2("tool/call", {
             turn: currentTurn,
-            step: 1,
+            step,
             callId: callId2,
             name: toolName,
             arguments: typeof call2.args === "object" && call2.args !== null ? JSON.stringify(call2.args) : "{}",
@@ -126058,7 +126232,7 @@ async function hydrateTranscriptRecords(conversationId, sessionId, records, opti
             }
             push2("tool/result", {
               turn: currentTurn,
-              step: 1,
+              step,
               message: {
                 id: `${sessionId}:${record15.step_index}:tool-result:${callId2}`,
                 role: "user",
@@ -126081,9 +126255,10 @@ async function hydrateTranscriptRecords(conversationId, sessionId, records, opti
         }
         if (record15.content?.trim()) contentBlocks2.push({ type: "text", text: record15.content.trim() });
         contentBlocks2.push(...acpOutputImages(record15.images ?? [], `${sessionId}:${record15.step_index}`));
+        hasReply = true;
         push2("assistant/message", {
           turn: currentTurn,
-          step: 1,
+          step,
           message: {
             id: `${sessionId}:${record15.step_index}`,
             role: "assistant",
@@ -126096,9 +126271,11 @@ async function hydrateTranscriptRecords(conversationId, sessionId, records, opti
       }
     }
     if (turnOpen && (next === void 0 || next.record.type === "USER_INPUT")) {
-      push2("step/end", { turn: currentTurn, step: 1 }, time3);
+      push2("step/end", { turn: currentTurn, step }, time3);
       push2("turn/end", { turn: currentTurn, reason: { kind: "completed" } }, time3);
       turnOpen = false;
+      step = 1;
+      hasReply = false;
     }
   }
   return events;
@@ -128081,6 +128258,8 @@ var AcpRemoteGateway = class {
         throw new RpcError("INVALID_MESSAGE", "Unknown permission preset.");
       }
       const backend = typeof call2.params.backend === "string" ? call2.params.backend : this.sessionBackends.get(sessionId);
+      const boundBackend = this.sessionBackends.get(sessionId);
+      if (boundBackend !== void 0 && boundBackend !== backend) throw new RpcError("INVALID_MESSAGE", "The ACP session backend does not match.");
       const client = backend === void 0 ? void 0 : this.backendInstances.get(backend)?.client;
       if (backend !== void 0 && client?.isSessionLoaded?.(sessionId) === false) {
         const cwd2 = await this.catalogSessionCwd(backend, sessionId);
@@ -128088,21 +128267,20 @@ var AcpRemoteGateway = class {
         await client.call("session/load", { sessionId, cwd: cwd2, mcpServers: [] }, ACP_HISTORY_LOAD_TIMEOUT_MS);
         assertCurrent();
       }
-      this.sessionPermissions.set(sessionId, preset);
-      await this.workspaceStore.setSessionPermission(sessionId, preset);
-      assertCurrent();
-      if (backend) {
-        const token = client?.sessionLoadToken?.(sessionId);
-        if (token) this.appliedPermissionPresets.delete(token);
-        try {
-          await this.syncPermissionModeIfCompatible(backend, sessionId, preset);
-          assertCurrent();
-          if (token) this.appliedPermissionPresets.set(token, preset);
-        } catch (error62) {
-          if (client?.sessionLoadToken) throw error62;
-        } finally {
-          this.invalidateSessionHistory(sessionId);
-        }
+      if (preset === "workspace-write") this.sessionPermissions.set(sessionId, preset);
+      const token = client?.sessionLoadToken?.(sessionId);
+      if (token) this.appliedPermissionPresets.delete(token);
+      try {
+        if (preset === "workspace-write") await this.workspaceStore.setSessionPermission(sessionId, preset);
+        assertCurrent();
+        if (backend) await this.syncPermissionModeIfCompatible(backend, sessionId, preset);
+        assertCurrent();
+        if (preset === "danger-full-access") await this.workspaceStore.setSessionPermission(sessionId, preset);
+        assertCurrent();
+        this.sessionPermissions.set(sessionId, preset);
+        if (token) this.appliedPermissionPresets.set(token, preset);
+      } finally {
+        this.invalidateSessionHistory(sessionId);
       }
       return { preset };
     }
@@ -129025,7 +129203,7 @@ var AcpRemoteGateway = class {
     let options = [];
     try {
       if (message.method === "session/request_permission") {
-        options = permissionOptions(message.params);
+        options = permissionOptions2(message.params);
         const allowOption = options.find((item) => item.kind === "allow_once");
         if (this.sessionPermissions.get(sessionId) === "danger-full-access" && allowOption) {
           await client.respond(message.id, { outcome: { outcome: "selected", optionId: allowOption.optionId } });
@@ -129515,7 +129693,10 @@ var AcpRemoteGateway = class {
     const ids = modes.availableModes.filter((item) => isRecord28(item) && typeof item.id === "string").map((item) => item.id);
     const target3 = preset === "danger-full-access" ? ["auto", "bypassPermissions", "yolo", "full-auto", "accept-edits", "acceptEdits"].find((id7) => ids.includes(id7)) : ids.find((id7) => id7 === "default");
     if (target3 && target3 !== current) {
-      await client.call("session/set_mode", { sessionId, modeId: target3 });
+      const result = await client.call("session/set_mode", { sessionId, modeId: target3 });
+      if (isRecord28(result) && typeof result.currentModeId === "string" && result.currentModeId !== target3) {
+        throw new RpcError("CURSOR_UPSTREAM_ERROR", "The ACP backend did not apply the requested mode.");
+      }
     }
   }
   initializeResult(params, backend) {
@@ -129752,7 +129933,7 @@ function parseRespondEnvelope(input4) {
   }
   return input4;
 }
-function permissionOptions(params) {
+function permissionOptions2(params) {
   if (!isRecord28(params) || !Array.isArray(params.options) || params.options.length === 0) {
     throw new Error("Missing permission options");
   }
