@@ -188,6 +188,9 @@ class Session {
   seat?: string
   turn = 0
   seq = 0
+  // While Codex checks a submit, reserve the writer without publishing a
+  // running turn or swallowing a native turn/started from another client.
+  pendingSubmit = false
   busy = false
   turnId?: string
   lastFinishedTurnId?: string
@@ -216,7 +219,7 @@ class Session {
     return this.modeOptions.filter(({ id }) => {
       if (id === bypass) return this.modeChange === 'idle'
       if (this.syntheticBypass && id === (this.nativeMode ?? 'default')) return true
-      return !this.busy && !this.approvals.size
+      return !this.busy && !this.pendingSubmit && !this.approvals.size
     })
   }
 
@@ -894,7 +897,7 @@ export class HiveHost {
       session.room?.recordMode(session)
     }
     if (!session.options.some(option => option.id === mode)) throw new ModeUnavailable()
-    if (session.busy || session.modeChange === 'pending' || session.approvals.size || this.closed) throw new Error('busy')
+    if (session.busy || session.pendingSubmit || session.modeChange === 'pending' || session.approvals.size || this.closed) throw new Error('busy')
     session.modeChange = 'pending'
     try {
       const sessionId = session.sessionId
@@ -1359,15 +1362,17 @@ export class HiveHost {
         (after && !this.feeds.ownerWatched(session.feed)))) {
         return { accepted: false }
       }
-      if (session.busy || session.submitted.has(clientMessageId) || session.submitted.size >= 2048) {
+      if (session.busy || session.pendingSubmit || session.submitted.has(clientMessageId) || session.submitted.size >= 2048) {
         return { accepted: false, reason: 'busy' }
       }
       session.submitted.add(clientMessageId)
-      session.busy = true
+      session.pendingSubmit = true
       let dispatched = false
       let turn = session.turn
       const announce = () => {
         dispatched = true
+        session.pendingSubmit = false
+        session.busy = true
         turn = ++session.turn
         const refs = images && this.pictures.project(req.key, codexInput(text, images))
         session.emit('user.message', { id: clientMessageId, anchor: clientMessageId, text: promptLabel(text, images?.length ?? 0),
@@ -1393,7 +1398,7 @@ export class HiveHost {
         const result = record(guarded
           ? await guarded.call(this.peer, params, () => {
             if (this.closed || !this.directGo || !this.available() || this.sessions.get(req.key) !== session ||
-              session.turnId || !session.busy || session.turn !== turn ||
+              !session.pendingSubmit || session.turnId || session.busy || session.turn !== turn ||
               (after && !this.feeds.ownerWatched(session.feed))) {
               throw new Error('scope-changed')
             }
@@ -1409,7 +1414,7 @@ export class HiveHost {
         // Server. Release both guards so a later explicit retry can proceed.
         if (!dispatched) {
           session.submitted.delete(clientMessageId)
-          if (session.turn === turn && !session.turnId) session.busy = false
+          session.pendingSubmit = false
           throw error
         }
         if (session.busy && session.turn === turn && !session.turnId) {
@@ -1443,7 +1448,7 @@ export class HiveHost {
       await this.answer(session, requestHandle, chosen === 'allow-once')
       return {}
     }
-    if (session.room || session.busy || session.approvals.size) throw new Error('busy')
+    if (session.room || session.busy || session.pendingSubmit || session.approvals.size) throw new Error('busy')
     this.forget(session)
     await this.closeStream(session)
     return {}
@@ -1477,7 +1482,7 @@ export class HiveHost {
     const local = bound === old ? bound : undefined
     let next: Session | Guest | undefined
     if (req.op === 'room-seat-rebind') {
-      if (local && (local.busy || local.approvals.size || local.modeChange === 'pending')) throw new Error('busy')
+      if (local && (local.busy || local.pendingSubmit || local.approvals.size || local.modeChange === 'pending')) throw new Error('busy')
       const address = req.agent ?? ('host' in old ? old.agent.id + '@' + old.host : old.agent.id)
       const [id, host] = address.split('@')
       const cwd = req.cwd ?? old.cwd
