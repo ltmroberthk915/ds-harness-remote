@@ -24,6 +24,7 @@ import { DraftDelivery } from '../codex/visible-drafts.js'
 import { archivedCodexPrefix, CodexObservers } from './codex-observers.js'
 import { CodexSubmissions, SubmissionUnknown } from './codex-submissions.js'
 import { goImageLimits, goImages, codexInput, promptLabel } from './go-images.js'
+import { GoTuning } from './go-tuning.js'
 import { GoDesktopPictures } from './go-desktop-pictures.js'
 import { pendingEvent } from './go-followups.js'
 
@@ -64,6 +65,10 @@ const hiveRequest = z.discriminatedUnion('op', [
   z.object({ op: z.literal('permission'), key: hiveSessionKey, requestId: hiveKey, decision: onceDecision }).strict(),
 ])
 const hiveEnvelope = z.object({ args: z.object({ request: hiveRequest }).strict() }).strict()
+const tuningEnvelope = z.object({ args: z.object({ request: z.discriminatedUnion('op', [
+  z.object({ op: z.literal('model'), key: hiveSessionKey, model: hiveKey }).strict(),
+  z.object({ op: z.literal('effort'), key: hiveSessionKey, effort: z.string().min(1).max(16).nullable() }).strict(),
+]) }).strict() }).strict()
 const pictureEnvelope = z.object({ args: z.object({ request: z.object({
   key: hiveSessionKey, id: z.string().regex(/^[a-f0-9]{64}$/),
 }).strict() }).strict() }).strict()
@@ -104,7 +109,7 @@ const hiveSubscription = z.object({
     }).strict(),
   }).strict(),
 }).strict()
-type Peer = Pick<CodexPeerBridge, 'call' | 'openStream' | 'closeStream' | 'respond'> & Partial<Pick<CodexPeerBridge, 'readHiveHistory' | 'readHivePicture' | 'enqueueHivePrompt' | 'probeHiveDesktop' | 'hiveRevision' | 'startHiveTurn'>>
+type Peer = Pick<CodexPeerBridge, 'call' | 'openStream' | 'closeStream' | 'respond'> & Partial<Pick<CodexPeerBridge, 'readHiveHistory' | 'readHivePicture' | 'enqueueHivePrompt' | 'probeHiveDesktop' | 'hiveRevision' | 'startHiveTurn' | 'hiveModels'>>
 type Claim = NonNullable<ReturnType<CodexObservers['claim']>>
 type AcpPeer = Pick<AcpPeerBridge, 'hasStreamFor' | 'call' | 'callHive' | 'openStream' | 'closeStream' | 'respond'>
 interface Agent { id: string; label: string; acp?: string }
@@ -351,6 +356,7 @@ export class HiveHost {
   private readonly guests: GuestRooms
   private readonly observers: CodexObservers
   private readonly pictures = new GoDesktopPictures()
+  private readonly tuning?: GoTuning
   private readonly deletedRooms = new Set<string>()
   private readonly changingRooms = new Set<string>()
   private readonly rooms = new Map<string, Room>()
@@ -369,6 +375,9 @@ export class HiveHost {
     private readonly submissions = new CodexSubmissions(),
     private readonly peerDeviceId = 'local',
   ) {
+    if (peer.hiveModels && peer.startHiveTurn && process.env.DSH_GO_OWNER_WATCH === '1') {
+      this.tuning = new GoTuning(peer.hiveModels.bind(peer), submissions.choices, peerDeviceId)
+    }
     this.feeds = new HiveFeeds(
       (room, host) => this.rooms.get(room)?.invited(host) ?? this.guests.follows(room, host),
       (room, host, body) => {
@@ -579,9 +588,29 @@ export class HiveHost {
     } catch { /* File and authorization errors must not expose paths. */ }
   }
 
-  private inputView(view: JsonRecord) {
-    if (typeof view.key !== 'string' || !this.inputState(view.key)) return view
-    return { ...view, capabilities: { ...record(view.capabilities), images: goImageLimits, queues: true } }
+  private async inputView(view: JsonRecord) {
+    if (typeof view.key !== 'string') return view
+    const scope = this.inputState(view.key)
+    if (!scope) return view
+    const menu = await this.tuning?.view(view.key)
+    if (this.inputState(view.key)?.feed !== scope.feed) throw new NotLive()
+    return { ...view, capabilities: { ...record(view.capabilities), images: goImageLimits, queues: true, ...menu } }
+  }
+
+  private async configure(payload: unknown) {
+    const envelope = tuningEnvelope.safeParse(payload)
+    const denied = { ok: false as const, error: { code: 'unsupported',
+      message: '无法应用此组合。请先恢复默认强度，检查模型可用档位或重新连接可写会话。' } }
+    if (!envelope.success || !this.tuning) return denied
+    const req = envelope.data.args.request
+    const scope = this.inputState(req.key)
+    if (!scope) return denied
+    const current = () => this.available() && this.inputState(req.key)?.feed === scope.feed &&
+      !this.sessions.get(req.key)?.pendingSubmit && !this.submissions.followups.get(this.peerDeviceId, req.key)
+    const patch = req.op === 'model' ? { model: req.model === 'follow' ? undefined : req.model }
+      : { effort: req.effort ?? undefined }
+    if (!await this.tuning.change(req.key, patch, current)) return denied
+    return { ok: true as const, result: { kind: 'switched' } }
   }
 
   // Explicit build opt-in. The external writer runs the queued prompt with
@@ -593,6 +622,9 @@ export class HiveHost {
       this.feeds.ownerWatched(scope.feed) && !this.sessions.has(key) && this.available()
     if (!scope || !current() || !this.peer.enqueueHivePrompt) {
       return { accepted: false, reason: '其他 Codex 客户端占用这条对话，消息未发送。请等它释放后重试。' }
+    }
+    if (this.tuning?.customized(key)) {
+      return { accepted: false, reason: '桌面正在使用此会话，排队不能改参数。消息未发送。请选跟随会话和默认强度再发，或等桌面释放。' }
     }
     const bytes = createHash('sha256').update(JSON.stringify([this.peerDeviceId, key, input.clientMessageId])).digest()
     bytes[6] = (bytes[6]! & 15) | 0x80
@@ -663,6 +695,7 @@ export class HiveHost {
     const started = Date.now()
     await new Promise<void>(resolve => setImmediate(resolve))
     if (signal.aborted || !this.directGo) return
+    if (key.startsWith('codex/') && !key.startsWith('codex/' + archivedCodexPrefix)) void this.tuning?.load()
     const view = record(await this.dispatch({ op: 'attach', key, feed: true }))
     const initial = this.sessions.get(key)
     if (signal.aborted || !this.directGo) return
@@ -764,7 +797,9 @@ export class HiveHost {
           count += events.length
           if (first) {
             first = false
-            yield { ...this.inputView(current), events }
+            const attachment = await this.inputView(current)
+            if (signal.aborted || !this.directGo) return
+            yield { ...attachment, events }
             logger?.info('Go chat first page sent', { readMs, elapsedMs: Date.now() - started, count })
           } else {
             yield { op: 'events', events, activeTurn: current.activeTurn, instanceId: current.instanceId }
@@ -968,6 +1003,7 @@ export class HiveHost {
         ? (content: unknown) => this.pictures.project(key, content) : undefined
       const history = await this.peer.readHiveHistory(threadId, cwd, limit, prepareResume, project)
       if (this.closed || !this.directGo) throw new Error('closed')
+      if (history.settings) this.tuning?.observe(key, history.settings)
       return restorePromptIds(history, this.submissions.promptIds(this.peerDeviceId, key))
     }
     const page = await this.peer.call({ method: 'dsh/sessionHistory', params: { threadId, maxMessages: Math.min(limit ?? 100, CODEX_HISTORY_PAGE_MAX_MESSAGES) } })
@@ -1055,6 +1091,7 @@ export class HiveHost {
       if (agent.id === 'codex') {
         session.nativeMode = confirmedCodexMode(result)
         session.options = codexOptions
+        if (this.directGo && !forRoom) this.tuning?.observe(session.key, { ...thread, ...record(result) })
       } else if (agent.acp) {
         const modes = await this.acp!.callHive({ method: 'dsh/sessionModes', params: {
           backend: agent.acp, sessionId: session.sessionId,
@@ -1137,6 +1174,7 @@ export class HiveHost {
       const envelope = record(payload)
       const args = record(envelope.args)
       const request = record(args.request)
+      if (request.op === 'model' || request.op === 'effort') return this.configure(payload)
       if (request.op === 'open' && !('feed' in request)) {
         payload = { ...envelope, args: { ...args, request: { ...request, feed: true } } }
       }
@@ -1153,7 +1191,7 @@ export class HiveHost {
         return { ok: false, error: { code: 'unsupported', message: 'Only private Codex chats accept these inputs.' } }
       }
       const result = await this.dispatch(req)
-      return { ok: true, result: req.op === 'open' || req.op === 'attach' ? this.inputView(record(result)) : result }
+      return { ok: true, result: req.op === 'open' || req.op === 'attach' ? await this.inputView(record(result)) : result }
     } catch (error) {
       if (error instanceof SubmissionUnknown) {
         return { ok: false, error: { code: 'submission-unknown', message: 'Delivery is unconfirmed. Check the conversation before sending again.' } }
@@ -1396,7 +1434,13 @@ export class HiveHost {
           if (session.busy && session.turn === turn) session.turnId = string(reply.turnId) ?? String(turn)
           return { accepted: true }
         }
-        const params = { threadId, input: codexInput(text, images) }
+        const overrides = guarded && this.tuning ? await this.tuning.params(req.key) : {}
+        if (!overrides) {
+          session.submitted.delete(clientMessageId)
+          session.pendingSubmit = false
+          return { accepted: false, reason: '当前模型或档位不可用，消息未发送。请重新选择。' }
+        }
+        const params = { threadId, input: codexInput(text, images), ...overrides }
         const result = record(guarded
           ? await guarded.call(this.peer, params, () => {
             if (this.closed || !this.directGo || !this.available() || this.sessions.get(req.key) !== session ||

@@ -1,3 +1,4 @@
+import { GoChoices } from './go-tuning.js'
 import { GoFollowups } from './go-followups.js'
 
 export class SubmissionUnknown extends Error {}
@@ -13,6 +14,7 @@ interface Receipt {
 // One ledger per Host, shared across reconnects. Never retain message text,
 // reissue a turn after a timeout, or report a possibly sent turn as not-live.
 export class CodexSubmissions {
+  readonly choices = new GoChoices()
   readonly followups = new GoFollowups()
   private readonly entries = new Map<string, Receipt>()
 

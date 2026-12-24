@@ -15,6 +15,7 @@ export interface GoCodexHistory {
   // Private authorization metadata only. Read-only histories still advertise
   // "~" to Go and never grant a writable workspace.
   pictureCwd?: string
+  settings?: JsonRecord
   title?: string
   cwd?: string
   turn: number

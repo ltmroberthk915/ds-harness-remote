@@ -82,9 +82,20 @@ export class CodexPeerBridge {
     return this.callDomain(input, true)
   }
 
+  async hiveModels() {
+    this.requireOpen()
+    return this.callDomain({ method: 'model/list', params: { limit: 100, includeHidden: false } }, false)
+  }
+
   // Private Host callback, never a field in a client-supplied request.
   async startHiveTurn(params: unknown, onDispatch: () => void): Promise<unknown> {
     this.requireOpen()
+    if (isRecord(params) && 'serviceTier' in params) {
+      const { serviceTier, ...rest } = params
+      if (process.env.DSH_GO_OWNER_WATCH !== '1' ||
+        (serviceTier !== null && serviceTier !== 'priority' && serviceTier !== 'ultrafast')) throw new Error('invalid-tier')
+      return this.domain.call(this.context.connectionId, { method: 'turn/start', params: rest }, onDispatch, serviceTier)
+    }
     return this.domain.call(this.context.connectionId, { method: 'turn/start', params }, onDispatch)
   }
 

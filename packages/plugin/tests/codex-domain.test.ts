@@ -43,6 +43,33 @@ const cleanupScenario1 = async () => {
 afterEach(cleanupScenario1)
 
 describe('CodexRemoteDomain', () => {
+  it('keeps tier selection private and forwards the catalog value exactly once on owner dispatch', async () => {
+    vi.stubEnv('DSH_GO_OWNER_WATCH', '1')
+    try {
+      await runScenarios([null, 'priority', 'ultrafast'].map(serviceTier => ({
+        name: serviceTier ?? 'standard',
+        run: async () => {
+          const { root, outside } = await directories()
+          const app = new FakeAppServer(root, outside)
+          const domain = new CodexRemoteDomain({ enabled: true, binary: 'codex' }, logger(), () => app)
+          try {
+            await domain.start()
+            const peer = domain.createPeer({ connectionId: 'owner', peerDeviceId: 'phone' } as never, async () => {})!
+            const params = { threadId: 'allowed-thread', model: 'example', serviceTier,
+              effort: 'ultra', input: [{ type: 'text', text: 'hello' }] }
+            const sent = vi.fn()
+            await expect(peer.call({ method: 'turn/start', params })).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+            await expect(peer.startHiveTurn({ ...params, serviceTier: 'unknown' }, sent)).rejects.toThrow()
+            expect(sent).not.toHaveBeenCalled()
+            await peer.startHiveTurn(params, sent)
+            expect(sent).toHaveBeenCalledTimes(1)
+            expect(app.calls.filter(c => c.method === 'turn/start')).toMatchObject([{ params }])
+          } finally { await domain.close() }
+        },
+      })))
+    } finally { vi.unstubAllEnvs() }
+  })
+
   it('marks Go turn dispatch only after workspace authorization and before App Server submission', async () => {
     const { root, outside } = await directories()
     const app = new FakeAppServer(root, outside)

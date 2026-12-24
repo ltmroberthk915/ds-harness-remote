@@ -268,9 +268,13 @@ export class CodexRemoteDomain {
     return bridge
   }
 
-  async call(connectionId: string, input: unknown, onTurnDispatch?: () => void): Promise<unknown> {
+  async call(connectionId: string, input: unknown, onTurnDispatch?: () => void, goTier?: 'priority' | 'ultrafast' | null): Promise<unknown> {
     const envelope = parseCallEnvelope(input)
     const call = parseCodexCall(envelope.method, envelope.params)
+    // A server-validated owner choice. Never widen the public Remote schema.
+    if (goTier !== undefined && onTurnDispatch && call.method === 'turn/start' && process.env.DSH_GO_OWNER_WATCH === '1') {
+      call.params.serviceTier = goTier
+    }
     const assertCurrent = this.captureCallScope(connectionId)
     const diagnosticScope = { authorized: false, onTurnDispatch }
     const threadId = threadIdFromParams(call.params)
@@ -424,6 +428,9 @@ export class CodexRemoteDomain {
       const result = goCodexThreadHistory(projected, threadId, cwd, limit, true, pictures)
       if (activity && result.historyOnly) return goCodexThreadHistory(thread, threadId, cwd, limit, true)
       if (activity) result.desktopActivity = activity
+      if (pictures && !result.historyOnly) Object.defineProperty(result, 'settings', {
+        value: { model: thread.model, reasoningEffort: thread.reasoningEffort }, enumerable: false,
+      })
       if (process.env.DSH_GO_OWNER_WATCH === '1' && !prepareResume && limit === undefined &&
         !result.historyOnly && !activity && result.activeTurnId && thread.archived !== true &&
         isRecord(thread.status) && thread.status.type === 'active') {
