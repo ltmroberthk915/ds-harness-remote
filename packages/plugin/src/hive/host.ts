@@ -109,7 +109,7 @@ const hiveSubscription = z.object({
     }).strict(),
   }).strict(),
 }).strict()
-type Peer = Pick<CodexPeerBridge, 'call' | 'openStream' | 'closeStream' | 'respond'> & Partial<Pick<CodexPeerBridge, 'readHiveHistory' | 'readHivePicture' | 'enqueueHivePrompt' | 'probeHiveDesktop' | 'hiveRevision' | 'startHiveTurn' | 'hiveModels'>>
+type Peer = Pick<CodexPeerBridge, 'call' | 'openStream' | 'closeStream' | 'respond'> & Partial<Pick<CodexPeerBridge, 'readHiveHistory' | 'readHivePicture' | 'enqueueHivePrompt' | 'probeHiveDesktop' | 'hiveRevision' | 'startHiveTurn' | 'hiveModels' | 'tuneHiveTurn'>>
 type Claim = NonNullable<ReturnType<CodexObservers['claim']>>
 type AcpPeer = Pick<AcpPeerBridge, 'hasStreamFor' | 'call' | 'callHive' | 'openStream' | 'closeStream' | 'respond'>
 interface Agent { id: string; label: string; acp?: string }
@@ -592,7 +592,8 @@ export class HiveHost {
     if (typeof view.key !== 'string') return view
     const scope = this.inputState(view.key)
     if (!scope) return view
-    const menu = await this.tuning?.view(view.key)
+    const turn = process.env.DSH_GO_SHARED_TUNING === '1' && this.observers.has(view.key) ? scope.active : undefined
+    const menu = await this.tuning?.view(view.key, turn)
     if (this.inputState(view.key)?.feed !== scope.feed) throw new NotLive()
     return { ...view, capabilities: { ...record(view.capabilities), images: goImageLimits, queues: true, ...menu } }
   }
@@ -609,7 +610,37 @@ export class HiveHost {
       !this.sessions.get(req.key)?.pendingSubmit && !this.submissions.followups.get(this.peerDeviceId, req.key)
     const patch = req.op === 'model' ? { model: req.model === 'follow' ? undefined : req.model }
       : { effort: req.effort ?? undefined }
-    if (!await this.tuning.change(req.key, patch, current)) return denied
+    const sameTurn = () => current() && this.inputState(req.key)?.active === scope.active
+    if (process.env.DSH_GO_SHARED_TUNING === '1' && scope.active && this.observers.has(req.key)) {
+      const { key } = req
+      const turn = scope.active
+      const present = () => sameTurn() && !this.sessions.has(key) && this.feeds.ownerWatched(scope.feed) &&
+        this.inputState(key)?.cwd === scope.cwd
+      if (!present()) return denied
+      const pick = patch.model ? { model: patch.model } : patch.effort ? { effort: patch.effort } : undefined
+      if (pick) {
+        // A live selection is never saved as a preference for the next prompt.
+        const result = await this.peer.tuneHiveTurn?.(key.slice('codex/'.length), scope.cwd, turn, pick, present)
+          .catch(() => 'unknown')
+        if (!result || result === 'unavailable') {
+          const message = '当前会话未接入共享服务，或不支持此档位。本轮未修改。'
+          if (present()) {
+            this.feeds.append(scope.feed, { type: 'notice', level: 'warning', text: message })
+            this.feeds.wakeOwner(scope.feed)
+          }
+          return { ok: false as const, error: { code: 'unsupported', message } }
+        }
+        if (result !== 'applied' || !present()) return { ok: false as const, error: { code: 'unconfirmed',
+          message: '未能确认本轮设置，请核对电脑上的状态。未自动重试。' } }
+        this.tuning.remember(key, turn, pick)
+        this.feeds.append(scope.feed, { type: 'notice', level: 'info', text: '本轮后续模型请求使用新档位，下一轮跟随原会话。' })
+        this.feeds.wakeOwner(scope.feed)
+        return { ok: true as const, result: { kind: 'switched' } }
+      }
+      if (this.tuning.changed(key, turn, req.op)) return { ok: false as const, error: { code: 'unsupported',
+        message: '本轮请直接选择具体档位，结束后自动跟随会话。' } }
+    }
+    if (!await this.tuning.change(req.key, patch, sameTurn)) return denied
     return { ok: true as const, result: { kind: 'switched' } }
   }
 
@@ -736,6 +767,10 @@ export class HiveHost {
         const nextState = JSON.stringify([current.instanceId, current.activeTurn, current.status])
         let delivered = drafts ? drafts.project(change.events, this.observers.draft(key)) : change.events
         const scope = this.inputState(key)
+        if (scope && this.tuning) {
+          const updates = this.tuning.turnEvents(key, scope.active, scope.finished, snapshot)
+          if (updates.length) delivered = [...delivered, ...updates]
+        }
         const waiting = scope && this.submissions.followups.get(this.peerDeviceId, key)
         const queuedInput = waiting && scope?.cwd === waiting.cwd ? waiting.input : undefined
         const claimed = scope && this.submissions.queuedIds(this.peerDeviceId, key)

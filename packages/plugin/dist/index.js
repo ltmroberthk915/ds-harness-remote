@@ -1398,7 +1398,7 @@ var require_receiver = __commonJS({
 var require_sender = __commonJS({
   "node_modules/ws/lib/sender.js"(exports, module) {
     "use strict";
-    var { Duplex } = __require("stream");
+    var { Duplex: Duplex2 } = __require("stream");
     var { randomFillSync } = __require("crypto");
     var {
       types: { isUint8Array }
@@ -2279,7 +2279,7 @@ var require_websocket = __commonJS({
     var net2 = __require("net");
     var tls3 = __require("tls");
     var { randomBytes: randomBytes19, createHash: createHash15 } = __require("crypto");
-    var { Duplex, Readable: Readable2 } = __require("stream");
+    var { Duplex: Duplex2, Readable: Readable2 } = __require("stream");
     var { URL: URL2 } = __require("url");
     var PerMessageDeflate2 = require_permessage_deflate();
     var Receiver2 = require_receiver();
@@ -3170,7 +3170,7 @@ var require_stream = __commonJS({
   "node_modules/ws/lib/stream.js"(exports, module) {
     "use strict";
     var WebSocket4 = require_websocket();
-    var { Duplex } = __require("stream");
+    var { Duplex: Duplex2 } = __require("stream");
     function emitClose(stream) {
       stream.emit("close");
     }
@@ -3188,7 +3188,7 @@ var require_stream = __commonJS({
     }
     function createWebSocketStream2(ws, options) {
       let terminateOnDestroy = true;
-      const duplex = new Duplex({
+      const duplex = new Duplex2({
         ...options,
         autoDestroy: false,
         emitClose: false,
@@ -3314,7 +3314,7 @@ var require_websocket_server = __commonJS({
     "use strict";
     var EventEmitter3 = __require("events");
     var http2 = __require("http");
-    var { Duplex } = __require("stream");
+    var { Duplex: Duplex2 } = __require("stream");
     var { createHash: createHash15 } = __require("crypto");
     var extension3 = require_extension();
     var PerMessageDeflate2 = require_permessage_deflate();
@@ -4395,7 +4395,7 @@ var require_ip_codec = __commonJS({
 var require_dns_packet = __commonJS({
   "node_modules/dns-packet/index.js"(exports) {
     "use strict";
-    var Buffer13 = __require("buffer").Buffer;
+    var Buffer14 = __require("buffer").Buffer;
     var types22 = require_types();
     var rcodes = require_rcodes();
     var opcodes = require_opcodes();
@@ -4410,7 +4410,7 @@ var require_dns_packet = __commonJS({
     var NOT_QU_MASK = ~QU_MASK;
     var name2 = exports.name = {};
     name2.encode = function(str, buf, offset2, { mail = false } = {}) {
-      if (!buf) buf = Buffer13.alloc(name2.encodingLength(str));
+      if (!buf) buf = Buffer14.alloc(name2.encodingLength(str));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       const n = str.replace(/^\.|\.$/gm, "");
@@ -4495,11 +4495,11 @@ var require_dns_packet = __commonJS({
     name2.decode.bytes = 0;
     name2.encodingLength = function(n) {
       if (n === "." || n === "..") return 1;
-      return Buffer13.byteLength(n.replace(/^\.|\.$/gm, "")) + 2;
+      return Buffer14.byteLength(n.replace(/^\.|\.$/gm, "")) + 2;
     };
     var string8 = {};
     string8.encode = function(s, buf, offset2) {
-      if (!buf) buf = Buffer13.alloc(string8.encodingLength(s));
+      if (!buf) buf = Buffer14.alloc(string8.encodingLength(s));
       if (!offset2) offset2 = 0;
       const len = buf.write(s, offset2 + 1);
       buf[offset2] = len;
@@ -4516,7 +4516,7 @@ var require_dns_packet = __commonJS({
     };
     string8.decode.bytes = 0;
     string8.encodingLength = function(s) {
-      return Buffer13.byteLength(s) + 1;
+      return Buffer14.byteLength(s) + 1;
     };
     var header = {};
     header.encode = function(h, buf, offset2) {
@@ -4563,7 +4563,7 @@ var require_dns_packet = __commonJS({
     };
     var runknown = exports.unknown = {};
     runknown.encode = function(data2, buf, offset2) {
-      if (!buf) buf = Buffer13.alloc(runknown.encodingLength(data2));
+      if (!buf) buf = Buffer14.alloc(runknown.encodingLength(data2));
       if (!offset2) offset2 = 0;
       buf.writeUInt16BE(data2.length, offset2);
       data2.copy(buf, offset2 + 2);
@@ -4584,7 +4584,7 @@ var require_dns_packet = __commonJS({
     };
     var rns = exports.ns = {};
     rns.encode = function(data2, buf, offset2) {
-      if (!buf) buf = Buffer13.alloc(rns.encodingLength(data2));
+      if (!buf) buf = Buffer14.alloc(rns.encodingLength(data2));
       if (!offset2) offset2 = 0;
       name2.encode(data2, buf, offset2 + 2);
       buf.writeUInt16BE(name2.encode.bytes, offset2);
@@ -4605,7 +4605,7 @@ var require_dns_packet = __commonJS({
     };
     var rsoa = exports.soa = {};
     rsoa.encode = function(data2, buf, offset2) {
-      if (!buf) buf = Buffer13.alloc(rsoa.encodingLength(data2));
+      if (!buf) buf = Buffer14.alloc(rsoa.encodingLength(data2));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       offset2 += 2;
@@ -4659,13 +4659,13 @@ var require_dns_packet = __commonJS({
       if (!Array.isArray(data2)) data2 = [data2];
       for (let i = 0; i < data2.length; i++) {
         if (typeof data2[i] === "string") {
-          data2[i] = Buffer13.from(data2[i]);
+          data2[i] = Buffer14.from(data2[i]);
         }
-        if (!Buffer13.isBuffer(data2[i])) {
+        if (!Buffer14.isBuffer(data2[i])) {
           throw new Error("Must be a Buffer");
         }
       }
-      if (!buf) buf = Buffer13.alloc(rtxt.encodingLength(data2));
+      if (!buf) buf = Buffer14.alloc(rtxt.encodingLength(data2));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       offset2 += 2;
@@ -4704,7 +4704,7 @@ var require_dns_packet = __commonJS({
       let length = 2;
       data2.forEach(function(buf) {
         if (typeof buf === "string") {
-          length += Buffer13.byteLength(buf) + 1;
+          length += Buffer14.byteLength(buf) + 1;
         } else {
           length += buf.length + 1;
         }
@@ -4713,10 +4713,10 @@ var require_dns_packet = __commonJS({
     };
     var rnull = exports.null = {};
     rnull.encode = function(data2, buf, offset2) {
-      if (!buf) buf = Buffer13.alloc(rnull.encodingLength(data2));
+      if (!buf) buf = Buffer14.alloc(rnull.encodingLength(data2));
       if (!offset2) offset2 = 0;
-      if (typeof data2 === "string") data2 = Buffer13.from(data2);
-      if (!data2) data2 = Buffer13.alloc(0);
+      if (typeof data2 === "string") data2 = Buffer14.from(data2);
+      if (!data2) data2 = Buffer14.alloc(0);
       const oldOffset = offset2;
       offset2 += 2;
       const len = data2.length;
@@ -4740,11 +4740,11 @@ var require_dns_packet = __commonJS({
     rnull.decode.bytes = 0;
     rnull.encodingLength = function(data2) {
       if (!data2) return 2;
-      return (Buffer13.isBuffer(data2) ? data2.length : Buffer13.byteLength(data2)) + 2;
+      return (Buffer14.isBuffer(data2) ? data2.length : Buffer14.byteLength(data2)) + 2;
     };
     var rhinfo = exports.hinfo = {};
     rhinfo.encode = function(data2, buf, offset2) {
-      if (!buf) buf = Buffer13.alloc(rhinfo.encodingLength(data2));
+      if (!buf) buf = Buffer14.alloc(rhinfo.encodingLength(data2));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       offset2 += 2;
@@ -4777,7 +4777,7 @@ var require_dns_packet = __commonJS({
     var rcname = exports.cname = rptr;
     var rdname = exports.dname = rptr;
     rptr.encode = function(data2, buf, offset2) {
-      if (!buf) buf = Buffer13.alloc(rptr.encodingLength(data2));
+      if (!buf) buf = Buffer14.alloc(rptr.encodingLength(data2));
       if (!offset2) offset2 = 0;
       name2.encode(data2, buf, offset2 + 2);
       buf.writeUInt16BE(name2.encode.bytes, offset2);
@@ -4797,7 +4797,7 @@ var require_dns_packet = __commonJS({
     };
     var rsrv = exports.srv = {};
     rsrv.encode = function(data2, buf, offset2) {
-      if (!buf) buf = Buffer13.alloc(rsrv.encodingLength(data2));
+      if (!buf) buf = Buffer14.alloc(rsrv.encodingLength(data2));
       if (!offset2) offset2 = 0;
       buf.writeUInt16BE(data2.priority || 0, offset2 + 2);
       buf.writeUInt16BE(data2.weight || 0, offset2 + 4);
@@ -4828,7 +4828,7 @@ var require_dns_packet = __commonJS({
     rcaa.ISSUER_CRITICAL = 1 << 7;
     rcaa.encode = function(data2, buf, offset2) {
       const len = rcaa.encodingLength(data2);
-      if (!buf) buf = Buffer13.alloc(rcaa.encodingLength(data2));
+      if (!buf) buf = Buffer14.alloc(rcaa.encodingLength(data2));
       if (!offset2) offset2 = 0;
       if (data2.issuerCritical) {
         data2.flags = rcaa.ISSUER_CRITICAL;
@@ -4840,7 +4840,7 @@ var require_dns_packet = __commonJS({
       string8.encode(data2.tag, buf, offset2);
       offset2 += string8.encode.bytes;
       buf.write(data2.value, offset2);
-      offset2 += Buffer13.byteLength(data2.value);
+      offset2 += Buffer14.byteLength(data2.value);
       rcaa.encode.bytes = len;
       return buf;
     };
@@ -4866,7 +4866,7 @@ var require_dns_packet = __commonJS({
     };
     var rmx = exports.mx = {};
     rmx.encode = function(data2, buf, offset2) {
-      if (!buf) buf = Buffer13.alloc(rmx.encodingLength(data2));
+      if (!buf) buf = Buffer14.alloc(rmx.encodingLength(data2));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       offset2 += 2;
@@ -4896,7 +4896,7 @@ var require_dns_packet = __commonJS({
     };
     var ra = exports.a = {};
     ra.encode = function(host, buf, offset2) {
-      if (!buf) buf = Buffer13.alloc(ra.encodingLength(host));
+      if (!buf) buf = Buffer14.alloc(ra.encodingLength(host));
       if (!offset2) offset2 = 0;
       buf.writeUInt16BE(4, offset2);
       offset2 += 2;
@@ -4918,7 +4918,7 @@ var require_dns_packet = __commonJS({
     };
     var raaaa = exports.aaaa = {};
     raaaa.encode = function(host, buf, offset2) {
-      if (!buf) buf = Buffer13.alloc(raaaa.encodingLength(host));
+      if (!buf) buf = Buffer14.alloc(raaaa.encodingLength(host));
       if (!offset2) offset2 = 0;
       buf.writeUInt16BE(16, offset2);
       offset2 += 2;
@@ -4940,7 +4940,7 @@ var require_dns_packet = __commonJS({
     };
     var roption = exports.option = {};
     roption.encode = function(option, buf, offset2) {
-      if (!buf) buf = Buffer13.alloc(roption.encodingLength(option));
+      if (!buf) buf = Buffer14.alloc(roption.encodingLength(option));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       const code = optioncodes.toCode(option.code);
@@ -4958,7 +4958,7 @@ var require_dns_packet = __commonJS({
           case 8:
             const spl = option.sourcePrefixLength || 0;
             const fam = option.family || ip.familyOf(option.ip);
-            const ipBuf = ip.encode(option.ip, Buffer13.alloc);
+            const ipBuf = ip.encode(option.ip, Buffer14.alloc);
             const ipLen = Math.ceil(spl / 8);
             buf.writeUInt16BE(ipLen + 4, offset2);
             offset2 += 2;
@@ -5023,7 +5023,7 @@ var require_dns_packet = __commonJS({
           offset2 += 2;
           option.sourcePrefixLength = buf.readUInt8(offset2++);
           option.scopePrefixLength = buf.readUInt8(offset2++);
-          const padded = Buffer13.alloc(option.family === 1 ? 4 : 16);
+          const padded = Buffer14.alloc(option.family === 1 ? 4 : 16);
           buf.copy(padded, 0, offset2, offset2 + len - 4);
           option.ip = ip.decode(padded);
           break;
@@ -5065,7 +5065,7 @@ var require_dns_packet = __commonJS({
     };
     var ropt = exports.opt = {};
     ropt.encode = function(options, buf, offset2) {
-      if (!buf) buf = Buffer13.alloc(ropt.encodingLength(options));
+      if (!buf) buf = Buffer14.alloc(ropt.encodingLength(options));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       const rdlen = encodingLengthList(options, roption);
@@ -5099,11 +5099,11 @@ var require_dns_packet = __commonJS({
     rdnskey.ZONE_KEY = 128;
     rdnskey.SECURE_ENTRYPOINT = 32768;
     rdnskey.encode = function(key, buf, offset2) {
-      if (!buf) buf = Buffer13.alloc(rdnskey.encodingLength(key));
+      if (!buf) buf = Buffer14.alloc(rdnskey.encodingLength(key));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       const keydata = key.key;
-      if (!Buffer13.isBuffer(keydata)) {
+      if (!Buffer14.isBuffer(keydata)) {
         throw new Error("Key must be a Buffer");
       }
       offset2 += 2;
@@ -5141,15 +5141,15 @@ var require_dns_packet = __commonJS({
     };
     rdnskey.decode.bytes = 0;
     rdnskey.encodingLength = function(key) {
-      return 6 + Buffer13.byteLength(key.key);
+      return 6 + Buffer14.byteLength(key.key);
     };
     var rrrsig = exports.rrsig = {};
     rrrsig.encode = function(sig, buf, offset2) {
-      if (!buf) buf = Buffer13.alloc(rrrsig.encodingLength(sig));
+      if (!buf) buf = Buffer14.alloc(rrrsig.encodingLength(sig));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       const signature = sig.signature;
-      if (!Buffer13.isBuffer(signature)) {
+      if (!Buffer14.isBuffer(signature)) {
         throw new Error("Signature must be a Buffer");
       }
       offset2 += 2;
@@ -5205,11 +5205,11 @@ var require_dns_packet = __commonJS({
     };
     rrrsig.decode.bytes = 0;
     rrrsig.encodingLength = function(sig) {
-      return 20 + name2.encodingLength(sig.signersName) + Buffer13.byteLength(sig.signature);
+      return 20 + name2.encodingLength(sig.signersName) + Buffer14.byteLength(sig.signature);
     };
     var rrp = exports.rp = {};
     rrp.encode = function(data2, buf, offset2) {
-      if (!buf) buf = Buffer13.alloc(rrp.encodingLength(data2));
+      if (!buf) buf = Buffer14.alloc(rrp.encodingLength(data2));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       offset2 += 2;
@@ -5240,7 +5240,7 @@ var require_dns_packet = __commonJS({
     };
     var typebitmap = {};
     typebitmap.encode = function(typelist, buf, offset2) {
-      if (!buf) buf = Buffer13.alloc(typebitmap.encodingLength(typelist));
+      if (!buf) buf = Buffer14.alloc(typebitmap.encodingLength(typelist));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       var typesByWindow = [];
@@ -5253,7 +5253,7 @@ var require_dns_packet = __commonJS({
       }
       for (i = 0; i < typesByWindow.length; i++) {
         if (typesByWindow[i] !== void 0) {
-          var windowBuf = Buffer13.from(typesByWindow[i]);
+          var windowBuf = Buffer14.from(typesByWindow[i]);
           buf.writeUInt8(i, offset2);
           offset2 += 1;
           buf.writeUInt8(windowBuf.length, offset2);
@@ -5306,7 +5306,7 @@ var require_dns_packet = __commonJS({
     };
     var rnsec = exports.nsec = {};
     rnsec.encode = function(record15, buf, offset2) {
-      if (!buf) buf = Buffer13.alloc(rnsec.encodingLength(record15));
+      if (!buf) buf = Buffer14.alloc(rnsec.encodingLength(record15));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       offset2 += 2;
@@ -5338,15 +5338,15 @@ var require_dns_packet = __commonJS({
     };
     var rnsec3 = exports.nsec3 = {};
     rnsec3.encode = function(record15, buf, offset2) {
-      if (!buf) buf = Buffer13.alloc(rnsec3.encodingLength(record15));
+      if (!buf) buf = Buffer14.alloc(rnsec3.encodingLength(record15));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       const salt = record15.salt;
-      if (!Buffer13.isBuffer(salt)) {
+      if (!Buffer14.isBuffer(salt)) {
         throw new Error("salt must be a Buffer");
       }
       const nextDomain = record15.nextDomain;
-      if (!Buffer13.isBuffer(nextDomain)) {
+      if (!Buffer14.isBuffer(nextDomain)) {
         throw new Error("nextDomain must be a Buffer");
       }
       offset2 += 2;
@@ -5402,11 +5402,11 @@ var require_dns_packet = __commonJS({
     };
     var rds = exports.ds = {};
     rds.encode = function(digest, buf, offset2) {
-      if (!buf) buf = Buffer13.alloc(rds.encodingLength(digest));
+      if (!buf) buf = Buffer14.alloc(rds.encodingLength(digest));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       const digestdata = digest.digest;
-      if (!Buffer13.isBuffer(digestdata)) {
+      if (!Buffer14.isBuffer(digestdata)) {
         throw new Error("Digest must be a Buffer");
       }
       offset2 += 2;
@@ -5442,7 +5442,7 @@ var require_dns_packet = __commonJS({
     };
     rds.decode.bytes = 0;
     rds.encodingLength = function(digest) {
-      return 6 + Buffer13.byteLength(digest.digest);
+      return 6 + Buffer14.byteLength(digest.digest);
     };
     var rsshfp = exports.sshfp = {};
     rsshfp.getFingerprintLengthForHashType = function getFingerprintLengthForHashType(hashType) {
@@ -5454,7 +5454,7 @@ var require_dns_packet = __commonJS({
       }
     };
     rsshfp.encode = function encode21(record15, buf, offset2) {
-      if (!buf) buf = Buffer13.alloc(rsshfp.encodingLength(record15));
+      if (!buf) buf = Buffer14.alloc(rsshfp.encodingLength(record15));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       offset2 += 2;
@@ -5462,7 +5462,7 @@ var require_dns_packet = __commonJS({
       offset2 += 1;
       buf[offset2] = record15.hash;
       offset2 += 1;
-      const fingerprintBuf = Buffer13.from(record15.fingerprint.toUpperCase(), "hex");
+      const fingerprintBuf = Buffer14.from(record15.fingerprint.toUpperCase(), "hex");
       if (fingerprintBuf.length !== rsshfp.getFingerprintLengthForHashType(record15.hash)) {
         throw new Error("Invalid fingerprint length");
       }
@@ -5490,11 +5490,11 @@ var require_dns_packet = __commonJS({
     };
     rsshfp.decode.bytes = 0;
     rsshfp.encodingLength = function(record15) {
-      return 4 + Buffer13.from(record15.fingerprint, "hex").byteLength;
+      return 4 + Buffer14.from(record15.fingerprint, "hex").byteLength;
     };
     var rnaptr = exports.naptr = {};
     rnaptr.encode = function(data2, buf, offset2) {
-      if (!buf) buf = Buffer13.alloc(rnaptr.encodingLength(data2));
+      if (!buf) buf = Buffer14.alloc(rnaptr.encodingLength(data2));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       offset2 += 2;
@@ -5541,11 +5541,11 @@ var require_dns_packet = __commonJS({
     };
     var rtlsa = exports.tlsa = {};
     rtlsa.encode = function(cert, buf, offset2) {
-      if (!buf) buf = Buffer13.alloc(rtlsa.encodingLength(cert));
+      if (!buf) buf = Buffer14.alloc(rtlsa.encodingLength(cert));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       const certdata = cert.certificate;
-      if (!Buffer13.isBuffer(certdata)) {
+      if (!Buffer14.isBuffer(certdata)) {
         throw new Error("Certificate must be a Buffer");
       }
       offset2 += 2;
@@ -5581,7 +5581,7 @@ var require_dns_packet = __commonJS({
     };
     rtlsa.decode.bytes = 0;
     rtlsa.encodingLength = function(cert) {
-      return 5 + Buffer13.byteLength(cert.certificate);
+      return 5 + Buffer14.byteLength(cert.certificate);
     };
     var renc = exports.record = function(type) {
       switch (type.toUpperCase()) {
@@ -5636,7 +5636,7 @@ var require_dns_packet = __commonJS({
     };
     var answer = exports.answer = {};
     answer.encode = function(a, buf, offset2) {
-      if (!buf) buf = Buffer13.alloc(answer.encodingLength(a));
+      if (!buf) buf = Buffer14.alloc(answer.encodingLength(a));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       name2.encode(a.name, buf, offset2);
@@ -5701,7 +5701,7 @@ var require_dns_packet = __commonJS({
     };
     var question = exports.question = {};
     question.encode = function(q, buf, offset2) {
-      if (!buf) buf = Buffer13.alloc(question.encodingLength(q));
+      if (!buf) buf = Buffer14.alloc(question.encodingLength(q));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       name2.encode(q.name, buf, offset2);
@@ -5742,7 +5742,7 @@ var require_dns_packet = __commonJS({
     exports.DNSSEC_OK = 1 << 15;
     exports.encode = function(result, buf, offset2) {
       const allocing = !buf;
-      if (allocing) buf = Buffer13.alloc(exports.encodingLength(result));
+      if (allocing) buf = Buffer14.alloc(exports.encodingLength(result));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       if (!result.questions) result.questions = [];
@@ -5780,9 +5780,9 @@ var require_dns_packet = __commonJS({
     };
     exports.streamEncode = function(result) {
       const buf = exports.encode(result);
-      const sbuf = Buffer13.alloc(2);
+      const sbuf = Buffer14.alloc(2);
       sbuf.writeUInt16BE(buf.byteLength);
-      const combine = Buffer13.concat([sbuf, buf]);
+      const combine = Buffer14.concat([sbuf, buf]);
       exports.streamEncode.bytes = combine.byteLength;
       return combine;
     };
@@ -9526,10 +9526,10 @@ function candidateToIce(x) {
     x.ufrag
   );
 }
-function createRTCIceCandidate(init, fields) {
+function createRTCIceCandidate(init, fields2) {
   return new RTCIceCandidate({
     ...init,
-    [parsedFields]: fields
+    [parsedFields]: fields2
   });
 }
 function ipAddressFromSdp(sdp) {
@@ -18551,16 +18551,16 @@ var init_lib = __esm({
       classes2[classes2["ERROR"] = 272] = "ERROR";
       return classes2;
     })(classes || {});
-    methods = /* @__PURE__ */ ((methods2) => {
-      methods2[methods2["BINDING"] = 1] = "BINDING";
-      methods2[methods2["SHARED_SECRET"] = 2] = "SHARED_SECRET";
-      methods2[methods2["ALLOCATE"] = 3] = "ALLOCATE";
-      methods2[methods2["REFRESH"] = 4] = "REFRESH";
-      methods2[methods2["SEND"] = 6] = "SEND";
-      methods2[methods2["DATA"] = 7] = "DATA";
-      methods2[methods2["CREATE_PERMISSION"] = 8] = "CREATE_PERMISSION";
-      methods2[methods2["CHANNEL_BIND"] = 9] = "CHANNEL_BIND";
-      return methods2;
+    methods = /* @__PURE__ */ ((methods22) => {
+      methods22[methods22["BINDING"] = 1] = "BINDING";
+      methods22[methods22["SHARED_SECRET"] = 2] = "SHARED_SECRET";
+      methods22[methods22["ALLOCATE"] = 3] = "ALLOCATE";
+      methods22[methods22["REFRESH"] = 4] = "REFRESH";
+      methods22[methods22["SEND"] = 6] = "SEND";
+      methods22[methods22["DATA"] = 7] = "DATA";
+      methods22[methods22["CREATE_PERMISSION"] = 8] = "CREATE_PERMISSION";
+      methods22[methods22["CHANNEL_BIND"] = 9] = "CHANNEL_BIND";
+      return methods22;
     })(methods || {});
     TCP_CHECK_RESPONSE_TIMEOUT_MS = 3e3;
     cookieBuffer = Buffer.alloc(6);
@@ -25951,8 +25951,8 @@ var init_lib = __esm({
       constructor(init = {}) {
         const { sdpMid, sdpMLineIndex, usernameFragment } = init;
         const candidate2 = init.candidate ?? "";
-        const fields = init[parsedFields] ?? candidateFieldsFromValues(parseCandidateAttribute(candidate2));
-        Object.assign(this, fields, {
+        const fields2 = init[parsedFields] ?? candidateFieldsFromValues(parseCandidateAttribute(candidate2));
+        Object.assign(this, fields2, {
           candidate: candidate2,
           sdpMid,
           sdpMLineIndex,
@@ -67871,7 +67871,7 @@ function bitLen(n) {
   return len;
 }
 var bitMask = (n) => (_1n << BigInt(n)) - _1n;
-function _validateObject(object6, fields, optFields = {}) {
+function _validateObject(object6, fields2, optFields = {}) {
   if (!object6 || typeof object6 !== "object")
     throw new Error("expected valid options object");
   function checkField(fieldName, expectedType, isOpt) {
@@ -67882,7 +67882,7 @@ function _validateObject(object6, fields, optFields = {}) {
     if (current !== expectedType || val === null)
       throw new Error(`param "${fieldName}" is invalid: expected ${expectedType}, got ${current}`);
   }
-  Object.entries(fields).forEach(([k, v]) => checkField(k, v, false));
+  Object.entries(fields2).forEach(([k, v]) => checkField(k, v, false));
   Object.entries(optFields).forEach(([k, v]) => checkField(k, v, true));
 }
 var notImplemented = () => {
@@ -70777,9 +70777,9 @@ var bitMask2 = (n) => {
   asafenumber(n, "n");
   return (_1n7 << BigInt(n)) - _1n7;
 };
-function validateObject2(object6, fields = {}, optFields = {}, title = "object") {
+function validateObject2(object6, fields2 = {}, optFields = {}, title = "object") {
   aobject2(object6, title);
-  aobject2(fields, "fields");
+  aobject2(fields2, "fields");
   aobject2(optFields, "optFields");
   function checkField(fieldName, expectedType, isOpt) {
     const label = title === "object" ? `param "${String(fieldName)}"` : `"${title}.${String(fieldName)}"`;
@@ -70794,7 +70794,7 @@ function validateObject2(object6, fields = {}, optFields = {}, title = "object")
       throw new TypeError(`${label} is invalid: expected ${expectedType}, got ${current}`);
   }
   const iter = (f, isOpt) => Object.entries(f).forEach(([k, v]) => checkField(k, v, isOpt));
-  iter(fields, false);
+  iter(fields2, false);
   iter(optFields, true);
 }
 
@@ -76915,7 +76915,7 @@ function parseIpv6(value) {
 }
 
 // packages/plugin/src/version.ts
-var PLUGIN_VERSION = "0.6.12-go.16";
+var PLUGIN_VERSION = "0.6.12-go.17";
 
 // packages/plugin/src/server-api.ts
 var TERMINAL_CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/u;
@@ -77765,8 +77765,8 @@ function isErrorEnvelope(value) {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
   const error62 = value.error;
   if (typeof error62 !== "object" || error62 === null || Array.isArray(error62)) return false;
-  const fields = error62;
-  return typeof fields.code === "string" && fields.code.length > 0 && typeof fields.message === "string" && typeof fields.retryable === "boolean";
+  const fields2 = error62;
+  return typeof fields2.code === "string" && fields2.code.length > 0 && typeof fields2.message === "string" && typeof fields2.retryable === "boolean";
 }
 async function parseBody(response) {
   const text = await response.text();
@@ -89022,12 +89022,12 @@ function hasStunIceServer(iceServers) {
     });
   });
 }
-function warnIfNoStunIceServer(logger2, iceServers, fields = {}) {
-  if (fields.reason !== "fetch-failed" && hasStunIceServer(iceServers)) return false;
-  const reason = fields.reason ?? (iceServers.length === 0 ? "empty" : "no-stun");
+function warnIfNoStunIceServer(logger2, iceServers, fields2 = {}) {
+  if (fields2.reason !== "fetch-failed" && hasStunIceServer(iceServers)) return false;
+  const reason = fields2.reason ?? (iceServers.length === 0 ? "empty" : "no-stun");
   logger2?.warn("no STUN server configured for WebRTC; gathering host candidates only", {
-    ...fields.connectionId === void 0 ? {} : { connectionId: fields.connectionId },
-    ...fields.attempt === void 0 ? {} : { attempt: fields.attempt },
+    ...fields2.connectionId === void 0 ? {} : { connectionId: fields2.connectionId },
+    ...fields2.attempt === void 0 ? {} : { attempt: fields2.attempt },
     reason,
     iceServerCount: iceServers.length
   });
@@ -96139,8 +96139,8 @@ var TerminalCarrierCompat = class {
     })();
   }
   async call(endpoint, payload, signal) {
-    const fields = endpoint === "terminal/write" ? { data: external_exports.string().max(64 * 1024) } : dimensions;
-    const args = attachmentArgs.extend(fields).parse(external_exports.object({ args: external_exports.unknown() }).strict().parse(payload).args);
+    const fields2 = endpoint === "terminal/write" ? { data: external_exports.string().max(64 * 1024) } : dimensions;
+    const args = attachmentArgs.extend(fields2).parse(external_exports.object({ args: external_exports.unknown() }).strict().parse(payload).args);
     const entry2 = this.attachments.get(`${args.agentId}/${args.id}`);
     if (!entry2 || entry2.args.attachmentId !== args.attachmentId || !entry2.writable) throw new RpcError("PERMISSION_DENIED", "This terminal input attachment is not writable.");
     if (entry2.pending.size >= 32) throw new RpcError("RATE_LIMITED", "Too many unacknowledged terminal inputs.");
@@ -102350,8 +102350,8 @@ function readRemoteMethodDescriptor(prototype) {
   if (descriptor2 === null || typeof descriptor2 !== "object") throw new TypeError("typert-protocol: Remote method descriptor must be an object");
   const version3 = Reflect.get(descriptor2, "version");
   if (version3 !== 1) throw new TypeError(`typert-protocol: unsupported Remote method descriptor version ${String(version3)}`);
-  const methods2 = Reflect.get(descriptor2, "methods");
-  if (!Array.isArray(methods2)) throw new TypeError("typert-protocol: Remote method descriptor methods must be an array");
+  const methods3 = Reflect.get(descriptor2, "methods");
+  if (!Array.isArray(methods3)) throw new TypeError("typert-protocol: Remote method descriptor methods must be an array");
   return descriptor2;
 }
 function addMarkerInitializer(context, invocation, options = {}) {
@@ -106371,7 +106371,7 @@ var ClientModeRuntime = class {
   async discoverToolWorkspaces(targetDeviceId, signal) {
     return this.withToolRemote(targetDeviceId, signal, async (remote, activeSignal) => {
       const workspaces = [];
-      const unavailable4 = [];
+      const unavailable5 = [];
       const read = async (backend, query) => {
         activeSignal.throwIfAborted();
         try {
@@ -106380,7 +106380,7 @@ var ClientModeRuntime = class {
           }
         } catch {
           activeSignal.throwIfAborted();
-          unavailable4.push({ backend, code: "BACKEND_UNAVAILABLE" });
+          unavailable5.push({ backend, code: "BACKEND_UNAVAILABLE" });
         }
       };
       if (remote.features.remoteGateway) {
@@ -106406,7 +106406,7 @@ var ClientModeRuntime = class {
           });
         });
       }
-      return { workspaces, unavailable: unavailable4 };
+      return { workspaces, unavailable: unavailable5 };
     });
   }
   async withToolRemote(targetDeviceId, signal, query) {
@@ -112733,6 +112733,356 @@ function findImageBlock(value, attachmentId) {
   return void 0;
 }
 
+// packages/plugin/src/hive/go-tuning.ts
+var strengths = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"];
+var labels2 = {
+  none: "\u5173",
+  minimal: "\u6700\u4F4E",
+  low: "\u4F4E",
+  medium: "\u4E2D",
+  high: "\u9AD8",
+  xhigh: "\u8D85\u9AD8",
+  max: "Max",
+  ultra: "Ultra"
+};
+var GoChoices = class {
+  saved = /* @__PURE__ */ new Map();
+  read(device, key) {
+    return this.saved.get(JSON.stringify([device, key])) ?? {};
+  }
+  write(device, key, value) {
+    const id7 = JSON.stringify([device, key]);
+    if (!value.model && !value.effort) this.saved.delete(id7);
+    else {
+      if (!this.saved.has(id7) && this.saved.size >= 512) return false;
+      this.saved.set(id7, value);
+    }
+    return true;
+  }
+};
+function routes(raw) {
+  const options = /* @__PURE__ */ new Map();
+  let primary;
+  for (const row of array2(record5(raw).data).slice(0, 100)) {
+    const m = record5(row);
+    const model = m.model;
+    if (m.hidden === true || typeof model !== "string" || !/^[a-zA-Z0-9_.:/-]{1,128}$/.test(model)) continue;
+    const supported = array2(m.supportedReasoningEfforts).map((v) => record5(v).reasoningEffort);
+    const levels2 = strengths.filter((id7) => supported.includes(id7));
+    const defaultEffort = typeof m.defaultReasoningEffort === "string" && levels2.includes(m.defaultReasoningEffort) ? m.defaultReasoningEffort : void 0;
+    const name2 = typeof m.displayName === "string" && m.displayName ? m.displayName.slice(0, 64) : model;
+    if (m.isDefault === true) primary = model;
+    const add3 = (tier, speed) => {
+      const id7 = model + "@" + (tier ?? "default");
+      if (options.has(id7)) return;
+      const hint = levels2.includes("ultra") ? "\u652F\u6301 Ultra" : levels2.includes("max") ? "\u6700\u9AD8 Max" : "\u6309\u6A21\u578B\u9009\u62E9\u5F3A\u5EA6";
+      options.set(id7, {
+        id: id7,
+        model,
+        tier,
+        levels: levels2,
+        defaultEffort,
+        label: name2 + " \xB7 " + speed,
+        description: (tier ? "\u52A0\u901F\u6D88\u8017\u66F4\u591A\u989D\u5EA6" : "\u6807\u51C6\u901F\u5EA6") + " \xB7 " + hint
+      });
+    };
+    add3(null, "\u6807\u51C6");
+    for (const entry2 of array2(m.serviceTiers).slice(0, 8)) {
+      const tier = record5(entry2).id;
+      if (tier === "priority") add3(tier, "\u5FEB\u901F");
+      if (tier === "ultrafast") add3(tier, "\u6781\u901F");
+    }
+  }
+  return { options, primary };
+}
+function liveTurnPatch(catalog, model, pick3) {
+  const { options } = routes(catalog);
+  if ("model" in pick3) {
+    const route = options.get(pick3.model);
+    if (route?.model === model) return { serviceTier: route.tier };
+  } else if (options.get(model + "@default")?.levels.includes(pick3.effort)) {
+    return { effort: pick3.effort };
+  }
+}
+var GoTuning = class {
+  constructor(list2, choices, device) {
+    this.list = list2;
+    this.choices = choices;
+    this.device = device;
+  }
+  cache;
+  pending;
+  observed = /* @__PURE__ */ new Map();
+  observe(key, source) {
+    const { model, reasoningEffort: effort } = source;
+    if (typeof model !== "string") return;
+    this.observed.delete(key);
+    this.observed.set(key, { model, effort: typeof effort === "string" && strengths.includes(effort) ? effort : void 0 });
+    if (this.observed.size > 32) this.observed.delete(this.observed.keys().next().value);
+  }
+  async load() {
+    if (this.cache && this.cache.until > Date.now()) return this.cache.value;
+    this.pending ??= Promise.resolve().then(this.list).then((raw) => {
+      const value = routes(raw);
+      this.cache = { value, until: Date.now() + (value.options.size ? 6e4 : 5e3) };
+      return value;
+    }).catch(() => void 0).finally(() => {
+      this.pending = void 0;
+    });
+    let timer2;
+    try {
+      return await Promise.race([this.pending, new Promise((resolve14) => {
+        timer2 = setTimeout(() => resolve14(void 0), 900);
+      })]);
+    } finally {
+      clearTimeout(timer2);
+    }
+  }
+  effective(key, choice, menu) {
+    const model = this.observed.get(key)?.model ?? menu.primary;
+    return menu.options.get(choice.model ?? model + "@default");
+  }
+  live = /* @__PURE__ */ new Map();
+  remember(key, turn, change) {
+    const prev = this.live.get(key);
+    this.live.delete(key);
+    this.live.set(key, { turn, pick: { ...prev?.turn === turn ? prev.pick : {}, ...change } });
+    if (this.live.size > 32) this.live.delete(this.live.keys().next().value);
+  }
+  changed(key, turn, field) {
+    const prev = this.live.get(key);
+    return prev?.turn === turn && !!prev.pick[field];
+  }
+  turnEvents(key, active2, finished, snapshot2) {
+    const applied = this.live.get(key);
+    if (!applied) return [];
+    const ended = finished === applied.turn || !!active2 && active2 !== applied.turn;
+    if (!ended && (!snapshot2 || applied.turn !== active2)) return [];
+    if (ended) this.live.delete(key);
+    const choice = ended ? this.choices.read(this.device, key) : applied.pick;
+    return [
+      ...applied.pick.model ? [{ type: "model.changed", model: choice.model ?? "follow" }] : [],
+      ...applied.pick.effort ? [{ type: "effort.changed", effort: choice.effort ?? null }] : []
+    ];
+  }
+  async view(key, turn) {
+    const menu = await this.load();
+    if (!menu?.options.size) return {};
+    const choice = this.choices.read(this.device, key);
+    const current = this.observed.get(key);
+    const native = current?.model && menu.options.get(current.model + "@default");
+    const label = native ? native.model + (current?.effort ? " \xB7 " + labels2[current.effort] : "") : "\u4F1A\u8BDD\u8BBE\u7F6E";
+    const follow = { id: "follow", label: "\u8DDF\u968F " + label, description: "\u8DDF\u968F\u4F1A\u8BDD\u3002\u684C\u9762\u6392\u961F\u8BF7\u540C\u65F6\u9009\u9ED8\u8BA4\u5F3A\u5EA6" };
+    const options = Array.from(menu.options.values(), ({ id: id7, label: label2, description }) => ({ id: id7, label: label2, description }));
+    if (turn) {
+      follow.description = "\u5171\u4EAB\u670D\u52A1\u4EC5\u8C03\u672C\u8F6E\u540E\u7EED\u6B65\u9AA4\uFF0C\u684C\u9762\u72EC\u5360\u65F6\u4E0D\u53EF\u8C03";
+      for (const option of options) option.description = "\u4EC5\u9650\u5171\u4EAB\u670D\u52A1\u5F53\u524D\u6A21\u578B \xB7 " + option.description;
+    }
+    const levels2 = strengths.filter((id7) => Array.from(menu.options.values()).some((r) => r.levels.includes(id7))).map((id7) => ({ id: id7, label: labels2[id7] }));
+    return {
+      models: { current: choice.model ?? "follow", options: [follow, ...options] },
+      effort: { current: choice.effort ?? null, levels: levels2 }
+    };
+  }
+  async change(key, patch, current) {
+    const menu = await this.load();
+    if (!current()) return false;
+    const next = { ...this.choices.read(this.device, key), ...patch };
+    if (next.model || next.effort) {
+      if (!menu) return false;
+      const selected = this.effective(key, next, menu);
+      if (!selected || next.effort && !selected.levels.includes(next.effort)) return false;
+    }
+    return this.choices.write(this.device, key, next);
+  }
+  customized(key) {
+    const choice = this.choices.read(this.device, key);
+    return !!(choice.model || choice.effort);
+  }
+  async params(key) {
+    if (!this.customized(key)) return {};
+    const menu = await this.load();
+    const choice = this.choices.read(this.device, key);
+    const route = menu && this.effective(key, choice, menu);
+    if (!route || choice.effort && !route.levels.includes(choice.effort)) return;
+    const effort = choice.effort ?? route.defaultEffort;
+    return { ...choice.model ? { model: route.model, serviceTier: route.tier } : {}, ...effort ? { effort } : {} };
+  }
+};
+
+// packages/plugin/src/codex/shared-proxy.ts
+import { Buffer as Buffer4 } from "node:buffer";
+import { Duplex } from "node:stream";
+var methods2 = /* @__PURE__ */ new Set(["thread/loaded/list", "thread/read", "thread/turns/list", "model/list", "turn/settings/update"]);
+var fields = /* @__PURE__ */ new Set(["threadId", "turnId", "effort", "serviceTier"]);
+var SharedRejection = class extends Error {
+};
+var unavailable = () => new Error("Shared Codex proxy unavailable");
+async function withSharedProxy(binary, run2) {
+  const abort = new AbortController();
+  let child;
+  let pipe2;
+  let ws;
+  let stopped = false;
+  let next = 0;
+  let written = false;
+  let bytes = 0;
+  const pending = /* @__PURE__ */ new Map();
+  let fail6;
+  const failed = new Promise((_, reject) => {
+    fail6 = reject;
+  });
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    fail6(unavailable());
+    for (const item of pending.values()) item.reject(unavailable());
+    pending.clear();
+  };
+  const timer2 = setTimeout(stop, 8e3);
+  const request2 = async (method, params) => {
+    if (stopped || ws?.readyState !== import_websocket.default.OPEN || next >= 64 || pending.size >= 4) throw unavailable();
+    const id7 = ++next;
+    const payload = JSON.stringify({ id: id7, method, params });
+    if (Buffer4.byteLength(payload) > 16 * 1024) throw unavailable();
+    return new Promise((resolve14, reject) => {
+      pending.set(id7, { resolve: resolve14, reject });
+      try {
+        ws.send(payload, (error62) => {
+          if (error62) stop();
+        });
+      } catch {
+        stop();
+      }
+    });
+  };
+  const call2 = async (method, params) => {
+    if (!methods2.has(method)) throw new Error("Unsupported shared Codex operation");
+    if (method === "turn/settings/update") {
+      if (written || typeof params.threadId !== "string" || typeof params.turnId !== "string" || Object.keys(params).length !== 3 || Object.keys(params).some((field) => !fields.has(field))) throw new Error("Invalid shared Codex settings");
+      written = true;
+    }
+    return request2(method, params);
+  };
+  const connect4 = async () => {
+    try {
+      child = await spawnCommandAsync(binary, ["app-server", "proxy"], {
+        stdio: ["pipe", "pipe", "pipe"],
+        windowsHide: true
+      }, { signal: abort.signal });
+    } catch {
+      throw unavailable();
+    }
+    child.on("error", stop);
+    child.on("exit", stop);
+    child.stderr.on("error", stop);
+    child.stderr.resume();
+    child.stdin.on("error", stop);
+    child.stdout.on("error", stop);
+    if (stopped) {
+      child.kill();
+      throw unavailable();
+    }
+    const transport = Duplex.from({ writable: child.stdin, readable: child.stdout });
+    pipe2 = transport;
+    transport.on("error", stop);
+    const options = {
+      createConnection: () => transport,
+      // Fail closed even if a future ws version discards createConnection.
+      lookup: () => {
+        throw unavailable();
+      },
+      followRedirects: false,
+      perMessageDeflate: false,
+      handshakeTimeout: 3e3,
+      maxPayload: 4 * 1024 * 1024
+    };
+    const socket = new import_websocket.default("ws://localhost/", options);
+    ws = socket;
+    socket.on("error", stop);
+    socket.on("close", stop);
+    socket.on("message", (data2, binary2) => {
+      if (binary2 || !Buffer4.isBuffer(data2) || (bytes += data2.length) > 12 * 1024 * 1024) return stop();
+      let frame;
+      try {
+        frame = JSON.parse(data2.toString("utf8"));
+      } catch {
+        return stop();
+      }
+      if (!frame || typeof frame !== "object" || Array.isArray(frame)) return stop();
+      if ("method" in frame || typeof frame.id !== "number") return;
+      const item = pending.get(frame.id);
+      if (!item) return;
+      pending.delete(frame.id);
+      const error62 = frame.error;
+      if (error62 && !("result" in frame) && [-32600, -32601, -32602].includes(Number(error62.code))) {
+        item.reject(new SharedRejection("Shared Codex operation rejected"));
+      } else if ("error" in frame || !("result" in frame)) item.reject(new Error("Shared Codex operation failed"));
+      else item.resolve(frame.result);
+    });
+    await new Promise((resolve14, reject) => {
+      socket.once("open", resolve14);
+      socket.once("error", () => reject(unavailable()));
+      socket.once("close", () => reject(unavailable()));
+    });
+    const info = await request2("initialize", {
+      clientInfo: { name: "deepseek_harness_remote", version: PLUGIN_VERSION },
+      capabilities: { experimentalApi: true, mcpServerOpenaiFormElicitation: false }
+    });
+    if (!info || typeof info !== "object" || Array.isArray(info) || stopped) throw unavailable();
+    socket.send(JSON.stringify({ method: "initialized", params: {} }), (error62) => {
+      if (error62) stop();
+    });
+    return run2(call2);
+  };
+  try {
+    return await Promise.race([failed, connect4()]);
+  } finally {
+    clearTimeout(timer2);
+    stop();
+    abort.abort();
+    ws?.terminate();
+    pipe2?.destroy();
+    if (child && child.exitCode === null && child.signalCode === null && !child.killed) child.kill();
+  }
+}
+
+// packages/plugin/src/codex/shared-turn.ts
+async function applySharedTurn(binary, target3, pick3, current, connect4 = withSharedProxy) {
+  let sent = false;
+  const { threadId, turnId, cwd: cwd2, path, model } = target3;
+  try {
+    if (!current()) return "unavailable";
+    return await connect4(binary, async (call2) => {
+      if (!current()) return "unavailable";
+      let cursor3;
+      for (let i = 0; ; i++) {
+        const page = record5(await call2("thread/loaded/list", { limit: 100, ...cursor3 ? { cursor: cursor3 } : {} }));
+        if (!current()) return "unavailable";
+        if (array2(page.data).includes(threadId)) break;
+        if (i >= 9 || typeof page.nextCursor !== "string" || !page.nextCursor || page.nextCursor === cursor3) return "unavailable";
+        cursor3 = page.nextCursor;
+      }
+      const catalog = await call2("model/list", { limit: 100, includeHidden: false });
+      const patch = liveTurnPatch(catalog, model, pick3);
+      if (!patch || !current()) return "unavailable";
+      const row = record5(record5(await call2("thread/read", { threadId, includeTurns: false })).thread);
+      const status2 = record5(row.status);
+      if (!current() || row.id !== threadId || row.cwd !== cwd2 || row.path !== path || row.model !== model || row.archived === true || row.readOnly === true || row.historyOnly === true || row.canAcceptDirectInput === false || status2.type !== "active" || !Array.isArray(status2.activeFlags) || status2.activeFlags.length) return "unavailable";
+      const recent = record5(await call2("thread/turns/list", { threadId, limit: 1, sortDirection: "desc", itemsView: "summary" }));
+      const latest = record5(array2(recent.data)[0]);
+      if (!current() || latest.id !== turnId || latest.status !== "inProgress") return "unavailable";
+      sent = true;
+      const result = record5(await call2("turn/settings/update", { threadId, turnId, ...patch }));
+      if (result.status === "targetUnavailable") return "unavailable";
+      return result.status === "applied" && current() ? "applied" : "unknown";
+    });
+  } catch (error62) {
+    if (error62 instanceof SharedRejection) return "unavailable";
+    return sent ? "unknown" : "unavailable";
+  }
+}
+
 // packages/plugin/src/codex/visible-drafts.ts
 var maxChars = 128 * 1024;
 var ttlMs = 12e4;
@@ -114840,7 +115190,7 @@ function threadIdFromParams(params) {
 
 // packages/plugin/src/image-frame.ts
 import { randomUUID as randomUUID16 } from "node:crypto";
-import { Buffer as Buffer4 } from "node:buffer";
+import { Buffer as Buffer5 } from "node:buffer";
 function record10(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? value : {};
 }
@@ -114891,7 +115241,7 @@ function encodeImageFrameParts(event2, data2, limit) {
   const json2 = JSON.stringify(params);
   if (!json2 || json2.length > MAX_IMAGE_FRAME_LENGTH) return;
   const envelope = encodeMessage(createEvent(event2, { ...data2, frame: { method, params: null } })).length;
-  if (Buffer4.byteLength(json2) - imageChars + envelope > limit) return;
+  if (Buffer5.byteLength(json2) - imageChars + envelope > limit) return;
   const size2 = Math.min(1024 * 1024, Math.floor((limit - envelope - 256) / 3));
   if (size2 <= 0) return;
   const count = Math.ceil(json2.length / size2);
@@ -115385,7 +115735,7 @@ async function previewCall(peer, input4, invoke) {
 }
 
 // packages/plugin/src/virtual-peer-transfer.ts
-import { Buffer as Buffer5 } from "node:buffer";
+import { Buffer as Buffer6 } from "node:buffer";
 var INLINE_TRANSFER_RESPONSE_BYTES = 2 * 1024 * 1024;
 var DEFAULT_TRANSFER_IDLE_MS = 2 * 6e4;
 function createTransferSchemas(maxBytes2, maxChunkBase64Length) {
@@ -115411,7 +115761,7 @@ function decodeCanonicalBase64(value, label = "Harness Remote") {
   if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) {
     throw new RpcError("INVALID_MESSAGE", `The ${label} transfer chunk is not canonical base64.`);
   }
-  const bytes = Buffer5.from(value, "base64");
+  const bytes = Buffer6.from(value, "base64");
   if (bytes.toString("base64") !== value) {
     throw new RpcError("INVALID_MESSAGE", `The ${label} transfer chunk is not canonical base64.`);
   }
@@ -115526,7 +115876,7 @@ var PeerTransferStore = class {
   }
   read(params) {
     const chunk = this.readBytes(params, false);
-    return { ...chunk, data: Buffer5.from(chunk.data).toString("base64") };
+    return { ...chunk, data: Buffer6.from(chunk.data).toString("base64") };
   }
   readBytes(params, binary) {
     this.prune();
@@ -115645,6 +115995,10 @@ var CodexPeerBridge = class {
   closed = false;
   async call(input4) {
     return this.callDomain(input4, true);
+  }
+  async tuneHiveTurn(threadId, cwd2, turnId, pick3, current) {
+    this.requireOpen();
+    return this.domain.tuneHiveTurn(this.context.connectionId, this, threadId, cwd2, turnId, pick3, current);
   }
   async hiveModels() {
     this.requireOpen();
@@ -119665,6 +120019,7 @@ var CodexRemoteDomain = class {
   threadMeta = /* @__PURE__ */ new Map();
   pendingTaskNames = /* @__PURE__ */ new Map();
   inboundChains = /* @__PURE__ */ new Map();
+  activeBinary;
   hiveQueueWrites = /* @__PURE__ */ new Set();
   pendingRequestThreads = /* @__PURE__ */ new Map();
   workspaceAuthority;
@@ -119826,6 +120181,32 @@ var CodexRemoteDomain = class {
     const result = await read(thread.path, check2);
     check2();
     return result;
+  }
+  // Only the authenticated owner watch can supply a target, never a wire
+  // RPC. Share the queue's lock, but never enqueue or acquire a writer.
+  async tuneHiveTurn(connectionId, peer, threadId, cwd2, turnId, pick3, current) {
+    const device = this.peerDeviceIds.get(connectionId);
+    const binary = this.activeBinary;
+    const service = this.appServer;
+    if (!binary || !device || device === "local" || this.peers.get(connectionId) !== peer || !queueUuid.test(threadId) || !queueUuid.test(turnId) || !cwd2 || cwd2 === "~" || normalizeCodexPathForCompare(cwd2) === normalizeCodexPathForCompare(homedir5()) || this.hiveQueueWrites.has(threadId)) return "unavailable";
+    this.hiveQueueWrites.add(threadId);
+    try {
+      const check2 = this.captureCallScope(connectionId);
+      const ready = () => {
+        check2();
+        return process.env.DSH_GO_OWNER_WATCH === "1" && process.env.DSH_GO_SHARED_TUNING === "1" && current() && this.available && this.appServer === service && this.peers.get(connectionId) === peer && this.peerDeviceIds.get(connectionId) === device && !this.approvalsAndTurns.getTurnOwner(threadId) && !this.approvalsAndTurns.hasPendingApprovalForThread(threadId);
+      };
+      return await this.useThread(threadId, async () => {
+        if (!ready()) return "unavailable";
+        const { thread } = await this.rpcContext.workspaceAuthority.readKnownThread(threadId);
+        if (!ready() || thread.id !== threadId || thread.cwd !== cwd2 || thread.archived || thread.historyOnly || thread.readOnly || typeof thread.path !== "string" || !thread.path || typeof thread.model !== "string" || !thread.model) return "unavailable";
+        return applySharedTurn(binary, { threadId, turnId, cwd: cwd2, model: thread.model, path: thread.path }, pick3, ready);
+      });
+    } catch {
+      return "unavailable";
+    } finally {
+      this.hiveQueueWrites.delete(threadId);
+    }
   }
   // Private paired Go fallback only. The owning App Server decides when to
   // consume the queue. Never resume, start or transfer ownership here.
@@ -120103,6 +120484,7 @@ var CodexRemoteDomain = class {
         await appServer.close().catch(() => void 0);
         return;
       }
+      this.activeBinary = binary;
       this.available = true;
       this.state = "ready";
       this.restartAttempt = 0;
@@ -120493,7 +120875,7 @@ var CodexRemoteDomain = class {
 };
 
 // packages/plugin/src/acp/adapters/isolated-process.ts
-import { Buffer as Buffer8 } from "node:buffer";
+import { Buffer as Buffer9 } from "node:buffer";
 
 // packages/plugin/src/acp/adapters/session-models.ts
 var KNOWN_LABELS = {
@@ -120999,20 +121381,20 @@ function isRecord18(value) {
 }
 
 // packages/plugin/src/acp/adapters/cursor-process.ts
-import { Buffer as Buffer7 } from "node:buffer";
+import { Buffer as Buffer8 } from "node:buffer";
 
 // packages/plugin/src/acp/adapters/stdio-jsonrpc.ts
-import { Buffer as Buffer6 } from "node:buffer";
+import { Buffer as Buffer7 } from "node:buffer";
 var MAX_ACP_LINE_BYTES = 288 * 1024 * 1024;
 var AcpStdioJsonRpcChannel = class {
   constructor(options) {
     this.options = options;
   }
   nextId = 1;
-  stdoutBuffer = Buffer6.alloc(0);
+  stdoutBuffer = Buffer7.alloc(0);
   pending = /* @__PURE__ */ new Map();
   resetBuffer() {
-    this.stdoutBuffer = Buffer6.alloc(0);
+    this.stdoutBuffer = Buffer7.alloc(0);
   }
   request(method, params, timeoutMs) {
     const id7 = this.nextId++;
@@ -121047,7 +121429,7 @@ var AcpStdioJsonRpcChannel = class {
 `);
   }
   consumeStdout(chunk) {
-    this.stdoutBuffer = this.stdoutBuffer.length === 0 ? chunk : Buffer6.concat([this.stdoutBuffer, chunk]);
+    this.stdoutBuffer = this.stdoutBuffer.length === 0 ? chunk : Buffer7.concat([this.stdoutBuffer, chunk]);
     if (this.stdoutBuffer.length > MAX_ACP_LINE_BYTES) {
       this.options.onProtocolFailure(
         this.options.errorCode("RESPONSE_TOO_LARGE"),
@@ -121505,11 +121887,11 @@ var CursorAcpClient = class {
     this.rpc.resetBuffer();
     this.stderrBytes = 0;
     child.stdout.on("data", (chunk) => {
-      if (this.process === child) this.rpc.consumeStdout(Buffer7.from(chunk));
+      if (this.process === child) this.rpc.consumeStdout(Buffer8.from(chunk));
     });
     child.stderr.on("data", (chunk) => {
       if (this.process !== child) return;
-      this.stderrBytes = Math.min(MAX_STDERR_CAPTURE_BYTES2, this.stderrBytes + Buffer7.byteLength(chunk));
+      this.stderrBytes = Math.min(MAX_STDERR_CAPTURE_BYTES2, this.stderrBytes + Buffer8.byteLength(chunk));
     });
     child.on("error", (error62) => {
       if (this.process === child) this.handleProcessFailure(this.code("BINARY_UNAVAILABLE"), error62);
@@ -122188,7 +122570,7 @@ var IsolatedAcpClient = class {
         }
         if (message.method !== "session/update" || message.params?.sessionId !== sessionId || overflow) return;
         rawCount++;
-        rawBytes += Buffer8.byteLength(JSON.stringify(message));
+        rawBytes += Buffer9.byteLength(JSON.stringify(message));
         if (rawBytes > ACP_HISTORY_MAX_RAW_BYTES || rawCount > ACP_HISTORY_MAX_RAW_UPDATES || !accumulator.push(message)) {
           overflow = true;
           void stopReader().catch(() => void 0);
@@ -123864,7 +124246,7 @@ import { homedir as homedir9 } from "node:os";
 import { basename as basename9, isAbsolute as isAbsolute13, join as join18, relative as relative7, resolve as resolve10 } from "node:path";
 
 // packages/plugin/src/acp/adapters/claude-process.ts
-import { Buffer as Buffer9 } from "node:buffer";
+import { Buffer as Buffer10 } from "node:buffer";
 var DEFAULT_LOAD_TOMBSTONE_TTL_MS = 6e4;
 var MAX_LOAD_TOMBSTONE_TTL_MS = 5 * 6e4;
 var MAX_LOAD_TOMBSTONES = 256;
@@ -124155,7 +124537,7 @@ var ClaudeAcpClient = class extends CursorAcpClient {
     this.liveHistoryCollectors.set(sessionId, (message) => {
       if (overflow) return;
       rawCount++;
-      rawBytes += Buffer9.byteLength(JSON.stringify(message));
+      rawBytes += Buffer10.byteLength(JSON.stringify(message));
       if (rawBytes > ACP_HISTORY_MAX_RAW_BYTES || rawCount > ACP_HISTORY_MAX_RAW_UPDATES) {
         overflow = true;
         return;
@@ -124333,7 +124715,7 @@ var ClaudeAcpClient = class extends CursorAcpClient {
         }
         if (message.method !== "session/update" || message.params?.sessionId !== sessionId || overflow) return;
         rawCount++;
-        rawBytes += Buffer9.byteLength(JSON.stringify(message));
+        rawBytes += Buffer10.byteLength(JSON.stringify(message));
         if (rawBytes > ACP_HISTORY_MAX_RAW_BYTES || rawCount > ACP_HISTORY_MAX_RAW_UPDATES || shouldKeep(message) && !accumulator.push(message)) {
           overflow = true;
           void stopReader().catch(() => void 0);
@@ -124844,7 +125226,7 @@ async function readAgyImage(sessionId, path, root2 = AGY_IMAGE_ROOT) {
 }
 
 // packages/plugin/src/acp/adapters/antigravity-process.ts
-import { Buffer as Buffer10 } from "node:buffer";
+import { Buffer as Buffer11 } from "node:buffer";
 import { access as access5 } from "node:fs/promises";
 
 // packages/plugin/src/acp/adapters/antigravity/transcript-watcher.ts
@@ -125174,7 +125556,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
   inboundHandlers = /* @__PURE__ */ new Set();
   unavailableHandlers = /* @__PURE__ */ new Set();
   watcher;
-  stdoutBuffer = Buffer10.alloc(0);
+  stdoutBuffer = Buffer11.alloc(0);
   stderrBytes = 0;
   ready = false;
   closed = false;
@@ -125418,7 +125800,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
     const child = this.process;
     this.process = void 0;
     this.ready = false;
-    this.stdoutBuffer = Buffer10.alloc(0);
+    this.stdoutBuffer = Buffer11.alloc(0);
     if (child !== void 0 && child.exitCode === null && child.signalCode === null && !child.killed) {
       child.stdout.removeAllListeners("data");
       child.stderr.removeAllListeners("data");
@@ -125564,7 +125946,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
       throw new AntigravityAcpError("ANTIGRAVITY_CLOSED", "The Antigravity domain is closed.");
     }
     this.process = child;
-    this.stdoutBuffer = Buffer10.alloc(0);
+    this.stdoutBuffer = Buffer11.alloc(0);
     this.stderrBytes = 0;
     let streamFailure;
     let initResolved = false;
@@ -125606,7 +125988,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
       child.stdout.on("data", (chunk) => {
         if (this.process !== child) return;
         try {
-          const bytes = Buffer10.isBuffer(chunk) ? chunk : Buffer10.from(chunk);
+          const bytes = Buffer11.isBuffer(chunk) ? chunk : Buffer11.from(chunk);
           if (!initResolved) checkInit(bytes);
           else this.consumeStdout(bytes);
         } catch (error62) {
@@ -125616,7 +125998,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
           rejectInit?.(error62);
           this.ready = false;
           this.process = void 0;
-          this.stdoutBuffer = Buffer10.alloc(0);
+          this.stdoutBuffer = Buffer11.alloc(0);
           this.watcher?.stop();
           this.watcher = void 0;
           if (this.currentPromptPending) {
@@ -125638,7 +126020,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
       });
     });
     child.stderr.on("data", (chunk) => {
-      this.stderrBytes = Math.min(MAX_STDERR_CAPTURE_BYTES3, this.stderrBytes + Buffer10.byteLength(chunk));
+      this.stderrBytes = Math.min(MAX_STDERR_CAPTURE_BYTES3, this.stderrBytes + Buffer11.byteLength(chunk));
     });
     child.on("error", (error62) => {
       if (this.process !== child) return;
@@ -125709,7 +126091,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
         event: "user",
         message: { content: promptText2 }
       };
-      const data2 = Buffer10.from(`${JSON.stringify(payload)}
+      const data2 = Buffer11.from(`${JSON.stringify(payload)}
 `, "utf8");
       this.process?.stdin.write(data2);
     });
@@ -125744,7 +126126,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
     if (this.stdoutBuffer.length + chunk.length > MAX_ACP_LINE_BYTES2) {
       throw new AntigravityAcpError("ANTIGRAVITY_RESPONSE_TOO_LARGE", "Antigravity ACP emitted an oversized JSONL message.");
     }
-    this.stdoutBuffer = this.stdoutBuffer.length === 0 ? chunk : Buffer10.concat([this.stdoutBuffer, chunk]);
+    this.stdoutBuffer = this.stdoutBuffer.length === 0 ? chunk : Buffer11.concat([this.stdoutBuffer, chunk]);
     while (true) {
       const newlineIndex = this.stdoutBuffer.indexOf(10);
       if (newlineIndex === -1) break;
@@ -125946,7 +126328,7 @@ var AntigravityNativeAcpClient = class extends ClaudeAcpClient {
 };
 
 // packages/plugin/src/acp/adapters/opencode-process.ts
-import { Buffer as Buffer11 } from "node:buffer";
+import { Buffer as Buffer12 } from "node:buffer";
 import { realpath as realpath8 } from "node:fs/promises";
 
 // packages/plugin/src/acp/adapters/opencode-native-api.ts
@@ -125983,7 +126365,7 @@ var OpencodeNativeApi = class {
   constructor(origin, request2 = fetch) {
     this.origin = origin;
     this.request = request2;
-    if (!/^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/.test(origin) || Number(new URL(origin).port) > 65535) throw unavailable();
+    if (!/^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/.test(origin) || Number(new URL(origin).port) > 65535) throw unavailable2();
   }
   password = randomBytes15(32).toString("hex");
   shutdown = new AbortController();
@@ -125996,31 +126378,31 @@ var OpencodeNativeApi = class {
     const wanted = new Set(sessionIds);
     try {
       const result = await this.requestJson("GET", "/session", cwd2, MAX_LIST_RESPONSE_BYTES);
-      if (!Array.isArray(result)) throw unavailable();
+      if (!Array.isArray(result)) throw unavailable2();
       const archived = /* @__PURE__ */ new Map();
       const paths = /* @__PURE__ */ new Map();
       for (const row of result) {
         if (!isNativeRecord(row) || typeof row.id !== "string" || !wanted.has(row.id)) continue;
-        if (archived.has(row.id) || typeof row.directory !== "string" || !isNativeRecord(row.time)) throw unavailable();
+        if (archived.has(row.id) || typeof row.directory !== "string" || !isNativeRecord(row.time)) throw unavailable2();
         let path = paths.get(row.directory);
         if (!path) {
           path = realpath7(row.directory);
           paths.set(row.directory, path);
         }
-        if (await path !== cwd2) throw unavailable();
+        if (await path !== cwd2) throw unavailable2();
         const value = row.time.archived;
-        if (value != null && (typeof value !== "number" || !Number.isFinite(value))) throw unavailable();
+        if (value != null && (typeof value !== "number" || !Number.isFinite(value))) throw unavailable2();
         archived.set(row.id, value != null);
       }
       return archived;
     } catch {
-      throw unavailable();
+      throw unavailable2();
     }
   }
   async archive(sessionId, cwd2) {
     if (await this.isArchived(sessionId, cwd2)) return;
     const session2 = await this.session("PATCH", sessionId, cwd2);
-    if (typeof session2.time.archived !== "number" || !Number.isFinite(session2.time.archived)) throw unavailable();
+    if (typeof session2.time.archived !== "number" || !Number.isFinite(session2.time.archived)) throw unavailable2();
   }
   close() {
     this.shutdown.abort();
@@ -126035,10 +126417,10 @@ var OpencodeNativeApi = class {
         MAX_RESPONSE_BYTES,
         method === "PATCH" ? JSON.stringify({ time: { archived: Date.now() } }) : void 0
       );
-      if (!isNativeRecord(result) || result.id !== sessionId || typeof result.directory !== "string" || !isNativeRecord(result.time) || await realpath7(result.directory) !== cwd2) throw unavailable();
+      if (!isNativeRecord(result) || result.id !== sessionId || typeof result.directory !== "string" || !isNativeRecord(result.time) || await realpath7(result.directory) !== cwd2) throw unavailable2();
       return result;
     } catch {
-      throw unavailable();
+      throw unavailable2();
     }
   }
   async requestJson(method, path, cwd2, maxBytes2, body) {
@@ -126053,10 +126435,10 @@ var OpencodeNativeApi = class {
     });
     if (!response.ok) {
       await response.body?.cancel();
-      throw unavailable();
+      throw unavailable2();
     }
     const reader = response.body?.getReader();
-    if (!reader) throw unavailable();
+    if (!reader) throw unavailable2();
     const chunks2 = [];
     let bytes = 0;
     try {
@@ -126064,7 +126446,7 @@ var OpencodeNativeApi = class {
         const chunk = await reader.read();
         if (chunk.done) break;
         bytes += chunk.value.byteLength;
-        if (bytes > maxBytes2) throw unavailable();
+        if (bytes > maxBytes2) throw unavailable2();
         chunks2.push(chunk.value);
       }
     } finally {
@@ -126084,11 +126466,11 @@ async function opencodeLoopbackPort() {
   });
   const address2 = server.address();
   await new Promise((resolve14, reject) => server.close((error62) => error62 ? reject(error62) : resolve14()));
-  if (!address2 || typeof address2 === "string") throw unavailable();
+  if (!address2 || typeof address2 === "string") throw unavailable2();
   return address2.port;
 }
 function opencodePrivateArgs(args, port) {
-  if (args.includes("--")) throw unavailable();
+  if (args.includes("--")) throw unavailable2();
   const kept = [];
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
@@ -126098,7 +126480,7 @@ function opencodePrivateArgs(args, port) {
   }
   return port === void 0 ? kept : [...kept, `--hostname=127.0.0.1`, `--port=${port}`, "--mdns=false"];
 }
-function unavailable() {
+function unavailable2() {
   return new RpcError("OPENCODE_ARCHIVE_UNAVAILABLE", "OpenCode did not confirm the archive operation. Check the Host OpenCode version and retry after refreshing its session list.");
 }
 
@@ -126319,7 +126701,7 @@ var OpencodeAcpClient = class _OpencodeAcpClient {
         }
         if (message.method !== "session/update" || message.params?.sessionId !== sessionId || overflow) return;
         rawCount++;
-        rawBytes += Buffer11.byteLength(JSON.stringify(message));
+        rawBytes += Buffer12.byteLength(JSON.stringify(message));
         if (rawBytes > ACP_HISTORY_MAX_RAW_BYTES || rawCount > ACP_HISTORY_MAX_RAW_UPDATES || !accumulator.push(message)) {
           overflow = true;
           void stopReader().catch(() => void 0);
@@ -126628,11 +127010,11 @@ var OpencodeAcpClient = class _OpencodeAcpClient {
     this.rpc.resetBuffer();
     this.stderrBytes = 0;
     child.stdout.on("data", (chunk) => {
-      if (this.process === child) this.rpc.consumeStdout(Buffer11.from(chunk));
+      if (this.process === child) this.rpc.consumeStdout(Buffer12.from(chunk));
     });
     child.stderr.on("data", (chunk) => {
       if (this.process !== child) return;
-      this.stderrBytes = Math.min(MAX_STDERR_CAPTURE_BYTES4, this.stderrBytes + Buffer11.byteLength(chunk));
+      this.stderrBytes = Math.min(MAX_STDERR_CAPTURE_BYTES4, this.stderrBytes + Buffer12.byteLength(chunk));
     });
     child.on("error", (error62) => {
       if (this.process === child) this.handleProcessFailure("OPENCODE_BINARY_UNAVAILABLE", error62);
@@ -126819,7 +127201,7 @@ function isRecord25(value) {
 }
 
 // packages/plugin/src/acp/adapters/antigravity/transcript-loader.ts
-import { Buffer as Buffer12 } from "node:buffer";
+import { Buffer as Buffer13 } from "node:buffer";
 import { promises as fs3 } from "node:fs";
 import { isAbsolute as isAbsolute12, join as join16, relative as relative6, resolve as resolve9, sep as sep4 } from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
@@ -126837,7 +127219,7 @@ async function readFirstLine(handle) {
   const chunks2 = [];
   let totalBytes = 0;
   while (totalBytes <= MAX_FIRST_LINE_BYTES) {
-    const chunk = Buffer12.allocUnsafe(FIRST_LINE_CHUNK_BYTES);
+    const chunk = Buffer13.allocUnsafe(FIRST_LINE_CHUNK_BYTES);
     const { bytesRead } = await handle.read(chunk, 0, chunk.length, totalBytes);
     if (bytesRead === 0) break;
     const slice = chunk.subarray(0, bytesRead);
@@ -126846,13 +127228,13 @@ async function readFirstLine(handle) {
       const lineBytes = totalBytes + newlineIndex;
       if (lineBytes > MAX_FIRST_LINE_BYTES) return void 0;
       chunks2.push(slice.subarray(0, newlineIndex));
-      return Buffer12.concat(chunks2, lineBytes).toString("utf-8");
+      return Buffer13.concat(chunks2, lineBytes).toString("utf-8");
     }
     totalBytes += bytesRead;
     if (totalBytes > MAX_FIRST_LINE_BYTES) return void 0;
     chunks2.push(slice);
   }
-  return totalBytes > 0 ? Buffer12.concat(chunks2, totalBytes).toString("utf-8") : void 0;
+  return totalBytes > 0 ? Buffer13.concat(chunks2, totalBytes).toString("utf-8") : void 0;
 }
 function cleanUserPrompt(raw) {
   if (!raw) return "";
@@ -126877,7 +127259,7 @@ async function alignReverseScanEnd(handle, fileSize, beforeSeq, maxLineBytes, si
   if (cursorByte >= fileSize) return fileSize;
   let atLineStart = cursorByte === 0;
   if (!atLineStart) {
-    const prevByte = Buffer12.allocUnsafe(1);
+    const prevByte = Buffer13.allocUnsafe(1);
     const read = await readExact(handle, prevByte, cursorByte - 1, 1);
     atLineStart = read === 1 && prevByte[0] === 10;
   }
@@ -126889,7 +127271,7 @@ async function alignReverseScanEnd(handle, fileSize, beforeSeq, maxLineBytes, si
   while (pos < fileSize) {
     signal?.throwIfAborted();
     const chunkLen = Math.min(REVERSE_CHUNK_BYTES, fileSize - pos);
-    const chunk = Buffer12.allocUnsafe(chunkLen);
+    const chunk = Buffer13.allocUnsafe(chunkLen);
     const read = await readExact(handle, chunk, pos, chunkLen);
     if (read === 0) break;
     const slice = chunk.subarray(0, read);
@@ -126916,7 +127298,7 @@ async function* readLinesReverse(handle, endOffset, maxLineBytes, signal) {
     signal?.throwIfAborted();
     const readStart = Math.max(0, pos - REVERSE_CHUNK_BYTES);
     const chunkLen = pos - readStart;
-    const chunk = Buffer12.allocUnsafe(chunkLen);
+    const chunk = Buffer13.allocUnsafe(chunkLen);
     const read = await readExact(handle, chunk, readStart, chunkLen);
     if (read === 0) break;
     const slice = chunk.subarray(0, read);
@@ -126929,7 +127311,7 @@ async function* readLinesReverse(handle, endOffset, maxLineBytes, signal) {
         if (tailBytes > maxLineBytes) {
           throw new RpcError("ACP_HISTORY_TOO_LARGE", "Antigravity history exceeds the transfer limit.");
         }
-        if (segment2.length > 0) tailChunks.push(Buffer12.from(segment2));
+        if (segment2.length > 0) tailChunks.push(Buffer13.from(segment2));
         break;
       }
       const segment = slice.subarray(nl + 1, lineEnd);
@@ -126938,7 +127320,7 @@ async function* readLinesReverse(handle, endOffset, maxLineBytes, signal) {
         throw new RpcError("ACP_HISTORY_TOO_LARGE", "Antigravity history exceeds the transfer limit.");
       }
       if (lineBytes > 0) {
-        const text = tailChunks.length === 0 ? segment.toString("utf-8") : Buffer12.concat([segment, ...tailChunks.reverse()], lineBytes).toString("utf-8");
+        const text = tailChunks.length === 0 ? segment.toString("utf-8") : Buffer13.concat([segment, ...tailChunks.reverse()], lineBytes).toString("utf-8");
         yield { offset: readStart + nl + 1, text };
         tailChunks = [];
         tailBytes = 0;
@@ -126948,7 +127330,7 @@ async function* readLinesReverse(handle, endOffset, maxLineBytes, signal) {
     pos = readStart;
   }
   if (tailBytes > 0) {
-    const text = Buffer12.concat(tailChunks.reverse(), tailBytes).toString("utf-8");
+    const text = Buffer13.concat(tailChunks.reverse(), tailBytes).toString("utf-8");
     yield { offset: 0, text };
   }
 }
@@ -127153,7 +127535,7 @@ async function loadTranscriptPage(conversationId, sessionId, options = {}) {
       readImage,
       signal: options.signal
     });
-    if (Buffer12.byteLength(JSON.stringify(events), "utf8") > maxPageBytes) {
+    if (Buffer13.byteLength(JSON.stringify(events), "utf8") > maxPageBytes) {
       throw new RpcError("ACP_HISTORY_TOO_LARGE", "Antigravity history exceeds the transfer limit.");
     }
     const oldestSeq = events[0]?.event.seq;
@@ -127192,7 +127574,7 @@ async function loadTranscriptEvents(conversationId, sessionId, baseDir = join16(
       if (turnEvents.length === 0) return true;
       let turnBytes = 0;
       for (const item of turnEvents) {
-        turnBytes += Buffer12.byteLength(JSON.stringify(item), "utf8") + 1;
+        turnBytes += Buffer13.byteLength(JSON.stringify(item), "utf8") + 1;
       }
       if (retainedTurnsRev.length === 0 && 2 + turnBytes > maxBytes2) {
         throw new RpcError("ACP_HISTORY_TOO_LARGE", "Antigravity history exceeds the transfer limit.");
@@ -131104,9 +131486,9 @@ function raceCatalogWithAbort(promise2, signal) {
 var CandidateStartupLogger = class {
   constructor(target3) {
     this.target = target3;
-    const record15 = (level) => (message, fields) => {
-      if (this.settled) this.target[level](message, fields);
-      else this.buffer.push([level, message, fields]);
+    const record15 = (level) => (message, fields2) => {
+      if (this.settled) this.target[level](message, fields2);
+      else this.buffer.push([level, message, fields2]);
     };
     this.logger = {
       debug: record15("debug"),
@@ -131124,9 +131506,9 @@ var CandidateStartupLogger = class {
     this.settled = true;
     const pending = this.buffer;
     this.buffer = [];
-    for (const [level, message, fields] of pending) {
+    for (const [level, message, fields2] of pending) {
       try {
-        this.target[level](message, fields);
+        this.target[level](message, fields2);
       } catch {
       }
     }
@@ -132666,22 +133048,22 @@ var SafeLogger = class {
     this.sink = sink;
     this.threshold = threshold;
   }
-  debug(message, fields) {
-    this.write("debug", message, fields);
+  debug(message, fields2) {
+    this.write("debug", message, fields2);
   }
-  info(message, fields) {
-    this.write("info", message, fields);
+  info(message, fields2) {
+    this.write("info", message, fields2);
   }
-  warn(message, fields) {
-    this.write("warn", message, fields);
+  warn(message, fields2) {
+    this.write("warn", message, fields2);
   }
-  error(message, fields) {
-    this.write("error", message, fields);
+  error(message, fields2) {
+    this.write("error", message, fields2);
   }
-  write(level, message, fields) {
+  write(level, message, fields2) {
     const threshold = typeof this.threshold === "function" ? this.threshold() : this.threshold;
     if (levels.indexOf(level) < levels.indexOf(threshold)) return;
-    const safeFields = fields === void 0 ? "" : ` ${JSON.stringify(redact(fields))}`;
+    const safeFields = fields2 === void 0 ? "" : ` ${JSON.stringify(redact(fields2))}`;
     this.sink[level](`[ds-harness-remote] ${message}${safeFields}`);
   }
 };
@@ -133294,8 +133676,8 @@ var LanUploadHost = class {
   entries = /* @__PURE__ */ new Set();
   async open(input4) {
     const p = lanUploadRequestSchema.parse(input4);
-    if (!this.live() || !isLanUploadAddress(p.address) || !this.localAddresses().includes(p.address) || this.entries.size >= 2) throw unavailable2();
-    if ([...this.entries].some((e) => e.uploadId === p.uploadId)) throw unavailable2();
+    if (!this.live() || !isLanUploadAddress(p.address) || !this.localAddresses().includes(p.address) || this.entries.size >= 2) throw unavailable3();
+    if ([...this.entries].some((e) => e.uploadId === p.uploadId)) throw unavailable3();
     const server = createServer5((_request, response) => {
       response.writeHead(404).end();
     });
@@ -133308,20 +133690,20 @@ var LanUploadHost = class {
     this.entries.add(entry2);
     try {
       await new Promise((resolve14, reject) => {
-        entry2.rejectBinding = () => reject(unavailable2());
+        entry2.rejectBinding = () => reject(unavailable3());
         server.once("error", reject);
         server.listen(0, p.address, () => {
           server.off("error", reject);
           entry2.rejectBinding = void 0;
           if (entry2.disposed) {
             server.close();
-            reject(unavailable2());
+            reject(unavailable3());
           } else resolve14();
         });
       });
-      if (!this.live() || entry2.disposed) throw unavailable2();
+      if (!this.live() || entry2.disposed) throw unavailable3();
       const address2 = server.address();
-      if (!address2 || typeof address2 === "string") throw unavailable2();
+      if (!address2 || typeof address2 === "string") throw unavailable3();
       const token = randomBytes17(32).toString("base64url");
       const path = `/ds-harness-remote/upload/${token}`;
       const offer = {
@@ -133355,7 +133737,7 @@ var LanUploadHost = class {
       return offer;
     } catch (error62) {
       await this.dispose(entry2);
-      throw error62 instanceof RpcError ? error62 : unavailable2();
+      throw error62 instanceof RpcError ? error62 : unavailable3();
     }
   }
   async closeAll() {
@@ -133390,7 +133772,7 @@ var LanUploadHost = class {
     let tail = Promise.resolve();
     const send = async (message) => {
       for (const frame of outgoing.encode(encodeMessage(message))) {
-        if (!this.live() || entry2.disposed || socket.readyState !== import_websocket.default.OPEN) throw unavailable2();
+        if (!this.live() || entry2.disposed || socket.readyState !== import_websocket.default.OPEN) throw unavailable3();
         await new Promise((resolve14, reject) => socket.send(noise.encrypt(frame), { binary: true }, (error62) => error62 ? reject(error62) : resolve14()));
       }
     };
@@ -133407,7 +133789,7 @@ var LanUploadHost = class {
     entry2.handshakeTimer.unref();
     socket.on("message", (raw, binary) => {
       try {
-        if (!binary || !this.live() || entry2.disposed) throw unavailable2();
+        if (!binary || !this.live() || entry2.disposed) throw unavailable3();
         const bytes = raw instanceof Buffer ? raw : Buffer.from(raw);
         if (!noise.complete) {
           noise.readHandshake(bytes);
@@ -133418,11 +133800,11 @@ var LanUploadHost = class {
         }
         const data2 = incoming.decode(noise.decrypt(bytes));
         if (!data2) return;
-        if (data2.byteLength > BINARY_UPLOAD_CHUNK_BYTES + 8192 || entry2.queuedBytes + data2.byteLength > 2 * 1024 * 1024 || entry2.requests >= 8) throw unavailable2();
+        if (data2.byteLength > BINARY_UPLOAD_CHUNK_BYTES + 8192 || entry2.queuedBytes + data2.byteLength > 2 * 1024 * 1024 || entry2.requests >= 8) throw unavailable3();
         const message = decodeMessage(data2);
         const payload = message.payload;
         const params = payload?.params;
-        if (message.type !== "rpc.request" || !params || params.sessionId !== entry2.sessionId || params.uploadId !== entry2.uploadId || !["workspace.upload.open", "workspace.upload.chunk.binary", "workspace.upload.commit", "workspace.upload.abort"].includes(String(payload.method))) throw unavailable2();
+        if (message.type !== "rpc.request" || !params || params.sessionId !== entry2.sessionId || params.uploadId !== entry2.uploadId || !["workspace.upload.open", "workspace.upload.chunk.binary", "workspace.upload.commit", "workspace.upload.abort"].includes(String(payload.method))) throw unavailable3();
         entry2.queuedBytes += data2.byteLength;
         entry2.requests++;
         touch();
@@ -133430,7 +133812,7 @@ var LanUploadHost = class {
           if (!this.live() || entry2.disposed) return;
           const method = payload.method;
           try {
-            if (entry2.committed || (method === "workspace.upload.open" ? entry2.opened || params.encoding !== "binary-v1" : !entry2.opened)) throw unavailable2();
+            if (entry2.committed || (method === "workspace.upload.open" ? entry2.opened || params.encoding !== "binary-v1" : !entry2.opened)) throw unavailable3();
             if (method === "workspace.upload.open") entry2.opened = true;
             const result = await this.upload.call(method, params);
             if (method === "workspace.upload.commit") entry2.committed = true;
@@ -133467,7 +133849,7 @@ var LanUploadHost = class {
     if (entry2.opened && !entry2.committed) await this.upload.call("workspace.upload.abort", { sessionId: entry2.sessionId, uploadId: entry2.uploadId }).catch(() => void 0);
   }
 };
-function unavailable2() {
+function unavailable3() {
   return new RpcError("FEATURE_NOT_SUPPORTED", "LAN upload is unavailable on this connection.");
 }
 
@@ -134038,7 +134420,7 @@ function validName(name2) {
 }
 
 // packages/plugin/src/workspace-upload-authority.ts
-function resolveSessionWorkspaceRoot(gateway, supportsHarnessSessions, codex, acp, unavailableError = unavailable3, lookupHarnessSessionRoot) {
+function resolveSessionWorkspaceRoot(gateway, supportsHarnessSessions, codex, acp, unavailableError = unavailable4, lookupHarnessSessionRoot) {
   return async (sessionId, signal) => {
     signal.throwIfAborted();
     if (sessionId.startsWith("codex:")) {
@@ -134066,9 +134448,9 @@ function resolveSessionWorkspaceRoot(gateway, supportsHarnessSessions, codex, ac
   };
 }
 function workspaceUploadRootResolver(gateway, supportsHarnessSessions, codex, acp, lookupHarnessSessionRoot) {
-  return resolveSessionWorkspaceRoot(gateway, supportsHarnessSessions, codex, acp, unavailable3, lookupHarnessSessionRoot);
+  return resolveSessionWorkspaceRoot(gateway, supportsHarnessSessions, codex, acp, unavailable4, lookupHarnessSessionRoot);
 }
-function unavailable3() {
+function unavailable4() {
   return new RpcError("UPLOAD_WORKSPACE_UNAVAILABLE", "The session workspace is unavailable.");
 }
 
@@ -134346,13 +134728,13 @@ var RelaySessionQueue = class {
     for (const item of this.lists.splice(0)) item.ready();
     this.bytes = 0;
   }
-  reserve(fields) {
+  reserve(fields2) {
     if (this.go && this.reads.size >= MAX_READS) {
       const dormant = [...this.reads].find((r) => r.until <= performance.now());
       if (dormant) this.reads.delete(dormant);
     }
     if (this.reads.size >= MAX_READS) return;
-    const read = { ...fields, until: performance.now() + READ_TIMEOUT_MS };
+    const read = { ...fields2, until: performance.now() + READ_TIMEOUT_MS };
     this.reads.add(read);
     this.schedule();
     return read;
@@ -136154,13 +136536,13 @@ var HostServerConnection = class {
           closedBy: "server",
           retryable: payload.retryable
         });
-        const fields = {
+        const fields2 = {
           code: safeControlLogCode2(payload.code),
           connectionId: shortId3(payload.connectionId),
           retryable: payload.retryable
         };
-        if (payload.retryable) this.logger.info("server closed a remote connection", fields);
-        else this.logger.warn("server closed a remote connection", fields);
+        if (payload.retryable) this.logger.info("server closed a remote connection", fields2);
+        else this.logger.warn("server closed a remote connection", fields2);
       } else if (payload.code === "AUTH_INVALID" || payload.code === "TOKEN_EXPIRED") {
         this.logger.warn("server returned a control error", { code: safeControlLogCode2(payload.code), retryable: payload.retryable });
         if (this.forceCloseSocket) this.forceCloseSocket(4002, payload.code);
@@ -141708,147 +142090,6 @@ var GuestRooms = class {
   }
 };
 
-// packages/plugin/src/hive/go-tuning.ts
-var strengths = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"];
-var labels2 = {
-  none: "\u5173",
-  minimal: "\u6700\u4F4E",
-  low: "\u4F4E",
-  medium: "\u4E2D",
-  high: "\u9AD8",
-  xhigh: "\u8D85\u9AD8",
-  max: "Max",
-  ultra: "Ultra"
-};
-var GoChoices = class {
-  saved = /* @__PURE__ */ new Map();
-  read(device, key) {
-    return this.saved.get(JSON.stringify([device, key])) ?? {};
-  }
-  write(device, key, value) {
-    const id7 = JSON.stringify([device, key]);
-    if (!value.model && !value.effort) this.saved.delete(id7);
-    else {
-      if (!this.saved.has(id7) && this.saved.size >= 512) return false;
-      this.saved.set(id7, value);
-    }
-    return true;
-  }
-};
-function routes(raw) {
-  const options = /* @__PURE__ */ new Map();
-  let primary;
-  for (const row of array2(record5(raw).data).slice(0, 100)) {
-    const m = record5(row);
-    const model = m.model;
-    if (m.hidden === true || typeof model !== "string" || !/^[a-zA-Z0-9_.:/-]{1,128}$/.test(model)) continue;
-    const supported = array2(m.supportedReasoningEfforts).map((v) => record5(v).reasoningEffort);
-    const levels2 = strengths.filter((id7) => supported.includes(id7));
-    const defaultEffort = typeof m.defaultReasoningEffort === "string" && levels2.includes(m.defaultReasoningEffort) ? m.defaultReasoningEffort : void 0;
-    const name2 = typeof m.displayName === "string" && m.displayName ? m.displayName.slice(0, 64) : model;
-    if (m.isDefault === true) primary = model;
-    const add3 = (tier, speed) => {
-      const id7 = model + "@" + (tier ?? "default");
-      if (options.has(id7)) return;
-      const hint = levels2.includes("ultra") ? "\u652F\u6301 Ultra" : levels2.includes("max") ? "\u6700\u9AD8 Max" : "\u6309\u6A21\u578B\u9009\u62E9\u5F3A\u5EA6";
-      options.set(id7, {
-        id: id7,
-        model,
-        tier,
-        levels: levels2,
-        defaultEffort,
-        label: name2 + " \xB7 " + speed,
-        description: (tier ? "\u52A0\u901F\u6D88\u8017\u66F4\u591A\u989D\u5EA6" : "\u6807\u51C6\u901F\u5EA6") + " \xB7 " + hint
-      });
-    };
-    add3(null, "\u6807\u51C6");
-    for (const entry2 of array2(m.serviceTiers).slice(0, 8)) {
-      const tier = record5(entry2).id;
-      if (tier === "priority") add3(tier, "\u5FEB\u901F");
-      if (tier === "ultrafast") add3(tier, "\u6781\u901F");
-    }
-  }
-  return { options, primary };
-}
-var GoTuning = class {
-  constructor(list2, choices, device) {
-    this.list = list2;
-    this.choices = choices;
-    this.device = device;
-  }
-  cache;
-  pending;
-  observed = /* @__PURE__ */ new Map();
-  observe(key, source) {
-    const { model, reasoningEffort: effort } = source;
-    if (typeof model !== "string") return;
-    this.observed.delete(key);
-    this.observed.set(key, { model, effort: typeof effort === "string" && strengths.includes(effort) ? effort : void 0 });
-    if (this.observed.size > 32) this.observed.delete(this.observed.keys().next().value);
-  }
-  async load() {
-    if (this.cache && this.cache.until > Date.now()) return this.cache.value;
-    this.pending ??= Promise.resolve().then(this.list).then((raw) => {
-      const value = routes(raw);
-      this.cache = { value, until: Date.now() + (value.options.size ? 6e4 : 5e3) };
-      return value;
-    }).catch(() => void 0).finally(() => {
-      this.pending = void 0;
-    });
-    let timer2;
-    try {
-      return await Promise.race([this.pending, new Promise((resolve14) => {
-        timer2 = setTimeout(() => resolve14(void 0), 900);
-      })]);
-    } finally {
-      clearTimeout(timer2);
-    }
-  }
-  effective(key, choice, menu) {
-    const model = this.observed.get(key)?.model ?? menu.primary;
-    return menu.options.get(choice.model ?? model + "@default");
-  }
-  async view(key) {
-    const menu = await this.load();
-    if (!menu?.options.size) return {};
-    const choice = this.choices.read(this.device, key);
-    const current = this.observed.get(key);
-    const native = current?.model && menu.options.get(current.model + "@default");
-    const label = native ? native.model + (current?.effort ? " \xB7 " + labels2[current.effort] : "") : "\u4F1A\u8BDD\u8BBE\u7F6E";
-    const follow = { id: "follow", label: "\u8DDF\u968F " + label, description: "\u8DDF\u968F\u4F1A\u8BDD\u3002\u684C\u9762\u6392\u961F\u8BF7\u540C\u65F6\u9009\u9ED8\u8BA4\u5F3A\u5EA6" };
-    const options = Array.from(menu.options.values(), ({ id: id7, label: label2, description }) => ({ id: id7, label: label2, description }));
-    const levels2 = strengths.filter((id7) => Array.from(menu.options.values()).some((r) => r.levels.includes(id7))).map((id7) => ({ id: id7, label: labels2[id7] }));
-    return {
-      models: { current: choice.model ?? "follow", options: [follow, ...options] },
-      effort: { current: choice.effort ?? null, levels: levels2 }
-    };
-  }
-  async change(key, patch, current) {
-    const menu = await this.load();
-    if (!current()) return false;
-    const next = { ...this.choices.read(this.device, key), ...patch };
-    if (next.model || next.effort) {
-      if (!menu) return false;
-      const selected = this.effective(key, next, menu);
-      if (!selected || next.effort && !selected.levels.includes(next.effort)) return false;
-    }
-    return this.choices.write(this.device, key, next);
-  }
-  customized(key) {
-    const choice = this.choices.read(this.device, key);
-    return !!(choice.model || choice.effort);
-  }
-  async params(key) {
-    if (!this.customized(key)) return {};
-    const menu = await this.load();
-    const choice = this.choices.read(this.device, key);
-    const route = menu && this.effective(key, choice, menu);
-    if (!route || choice.effort && !route.levels.includes(choice.effort)) return;
-    const effort = choice.effort ?? route.defaultEffort;
-    return { ...choice.model ? { model: route.model, serviceTier: route.tier } : {}, ...effort ? { effort } : {} };
-  }
-};
-
 // packages/plugin/src/hive/go-followups.ts
 var GoFollowups = class {
   waiting = /* @__PURE__ */ new Map();
@@ -142759,7 +143000,8 @@ var HiveHost = class {
     if (typeof view2.key !== "string") return view2;
     const scope3 = this.inputState(view2.key);
     if (!scope3) return view2;
-    const menu = await this.tuning?.view(view2.key);
+    const turn = process.env.DSH_GO_SHARED_TUNING === "1" && this.observers.has(view2.key) ? scope3.active : void 0;
+    const menu = await this.tuning?.view(view2.key, turn);
     if (this.inputState(view2.key)?.feed !== scope3.feed) throw new NotLive();
     return { ...view2, capabilities: { ...record5(view2.capabilities), images: goImageLimits, queues: true, ...menu } };
   }
@@ -142775,7 +143017,38 @@ var HiveHost = class {
     if (!scope3) return denied;
     const current = () => this.available() && this.inputState(req.key)?.feed === scope3.feed && !this.sessions.get(req.key)?.pendingSubmit && !this.submissions.followups.get(this.peerDeviceId, req.key);
     const patch = req.op === "model" ? { model: req.model === "follow" ? void 0 : req.model } : { effort: req.effort ?? void 0 };
-    if (!await this.tuning.change(req.key, patch, current)) return denied;
+    const sameTurn = () => current() && this.inputState(req.key)?.active === scope3.active;
+    if (process.env.DSH_GO_SHARED_TUNING === "1" && scope3.active && this.observers.has(req.key)) {
+      const { key } = req;
+      const turn = scope3.active;
+      const present = () => sameTurn() && !this.sessions.has(key) && this.feeds.ownerWatched(scope3.feed) && this.inputState(key)?.cwd === scope3.cwd;
+      if (!present()) return denied;
+      const pick3 = patch.model ? { model: patch.model } : patch.effort ? { effort: patch.effort } : void 0;
+      if (pick3) {
+        const result = await this.peer.tuneHiveTurn?.(key.slice("codex/".length), scope3.cwd, turn, pick3, present).catch(() => "unknown");
+        if (!result || result === "unavailable") {
+          const message = "\u5F53\u524D\u4F1A\u8BDD\u672A\u63A5\u5165\u5171\u4EAB\u670D\u52A1\uFF0C\u6216\u4E0D\u652F\u6301\u6B64\u6863\u4F4D\u3002\u672C\u8F6E\u672A\u4FEE\u6539\u3002";
+          if (present()) {
+            this.feeds.append(scope3.feed, { type: "notice", level: "warning", text: message });
+            this.feeds.wakeOwner(scope3.feed);
+          }
+          return { ok: false, error: { code: "unsupported", message } };
+        }
+        if (result !== "applied" || !present()) return { ok: false, error: {
+          code: "unconfirmed",
+          message: "\u672A\u80FD\u786E\u8BA4\u672C\u8F6E\u8BBE\u7F6E\uFF0C\u8BF7\u6838\u5BF9\u7535\u8111\u4E0A\u7684\u72B6\u6001\u3002\u672A\u81EA\u52A8\u91CD\u8BD5\u3002"
+        } };
+        this.tuning.remember(key, turn, pick3);
+        this.feeds.append(scope3.feed, { type: "notice", level: "info", text: "\u672C\u8F6E\u540E\u7EED\u6A21\u578B\u8BF7\u6C42\u4F7F\u7528\u65B0\u6863\u4F4D\uFF0C\u4E0B\u4E00\u8F6E\u8DDF\u968F\u539F\u4F1A\u8BDD\u3002" });
+        this.feeds.wakeOwner(scope3.feed);
+        return { ok: true, result: { kind: "switched" } };
+      }
+      if (this.tuning.changed(key, turn, req.op)) return { ok: false, error: {
+        code: "unsupported",
+        message: "\u672C\u8F6E\u8BF7\u76F4\u63A5\u9009\u62E9\u5177\u4F53\u6863\u4F4D\uFF0C\u7ED3\u675F\u540E\u81EA\u52A8\u8DDF\u968F\u4F1A\u8BDD\u3002"
+      } };
+    }
+    if (!await this.tuning.change(req.key, patch, sameTurn)) return denied;
     return { ok: true, result: { kind: "switched" } };
   }
   // Explicit build opt-in. The external writer runs the queued prompt with
@@ -142896,6 +143169,10 @@ var HiveHost = class {
         const nextState = JSON.stringify([current.instanceId, current.activeTurn, current.status]);
         let delivered = drafts ? drafts.project(change.events, this.observers.draft(key)) : change.events;
         const scope3 = this.inputState(key);
+        if (scope3 && this.tuning) {
+          const updates = this.tuning.turnEvents(key, scope3.active, scope3.finished, snapshot2);
+          if (updates.length) delivered = [...delivered, ...updates];
+        }
         const waiting = scope3 && this.submissions.followups.get(this.peerDeviceId, key);
         const queuedInput = waiting && scope3?.cwd === waiting.cwd ? waiting.input : void 0;
         const claimed = scope3 && this.submissions.queuedIds(this.peerDeviceId, key);

@@ -30,6 +30,14 @@ With the switch enabled, an active observer or an explicit writer conflict durin
 
 Desktop question replies appear as complete question and answer pairs in ordinary user bubbles. The private envelope and request identifiers stay off the screen. Quoted markup and code fences are preserved.
 
+## Live tuning on a shared Codex server
+
+Add `-SharedTuning` to `./packages/plugin/scripts/pack-go-desktop.ps1` to enable this separately from `-DesktopQueue`. No Android update is required. It works only if the active turn already belongs to the user's [Codex App Server](https://learn.chatgpt.com/docs/app-server) on the default local control socket, with `step_model_switching` enabled. A private stdio desktop instance keeps its own turns. Starting an extra daemon or sharing a history directory does not move them.
+
+In stock Go, select a speed for the current model or a specific reasoning effort. Each selection affects subsequent model calls in the same turn. An inference already in progress keeps its settings. At the end of the turn the override expires. The queue, future thread settings and global configuration are unchanged. When a desktop conversation is idle, the existing controls still select preferences for future Go-owned submissions.
+
+The Host launches only the official `app-server proxy` client. For an active desktop observer it requires the paired owner watch, writable workspace authority, loaded thread, identical history path and working directory, current model, supported option, matching active turn and an explicit `applied` receipt. Failure does not save the attempted choice for later. Reconnect and timeout never replay writes. The proxy cannot start a daemon, resume a conversation, approve a request or transfer the writer.
+
 ## Private Codex pictures
 
 An attached, writable Codex conversation on the paired Go connection advertises image input. The Host accepts PNG, JPEG and WebP, up to four files and 1 MiB total per prompt. A running turn can have one explicit follow-up per device and conversation. The queue is in memory for up to 15 minutes, with a maximum of 16 entries per Host. It waits for the same turn to complete and the same device to watch the same conversation. An uncertain finish, a changed folder or a restart does not trigger a send.

@@ -82,6 +82,14 @@ export class CodexPeerBridge {
     return this.callDomain(input, true)
   }
 
+  async tuneHiveTurn(
+    threadId: string, cwd: string, turnId: string, pick: import('../hive/go-tuning.js').TurnPick,
+    current: () => boolean,
+  ) {
+    this.requireOpen()
+    return this.domain.tuneHiveTurn(this.context.connectionId, this, threadId, cwd, turnId, pick, current)
+  }
+
   async hiveModels() {
     this.requireOpen()
     return this.callDomain({ method: 'model/list', params: { limit: 100, includeHidden: false } }, false)

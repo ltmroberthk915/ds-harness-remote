@@ -22,6 +22,7 @@ function phone(ledger = new CodexSubmissions(), device = 'paired') {
   vi.stubEnv('DSH_GO_OWNER_WATCH', '1')
   vi.stubEnv('DSH_GO_DESKTOP_QUEUE', '1')
   const peer = {
+    tuneHiveTurn: vi.fn(async (): Promise<'applied' | 'unavailable' | 'unknown'> => 'applied'),
     hiveModels: vi.fn(async () => ({ data: [model, { ...model, model: 'hidden', isDefault: false, hidden: true }] })),
     readHiveHistory: vi.fn(async () => ({ cwd, events: [], turn: 0, seq: 0, hasEarlier: false })),
     call: vi.fn(async (raw: unknown) => {
@@ -76,6 +77,41 @@ it('publishes only available options and applies the saved tier and effort to th
   expect((await other.watch()).models.current).toBe('follow')
   expect(await other.submit()).toMatchObject({ result: { accepted: true } })
   expect(other.peer.startHiveTurn.mock.calls[0]![0]).toEqual({ threadId, input: [{ type: 'text', text: 'hello' }] })
+})
+
+it('sends only a concrete pick to the observed turn, never saves it for later or adds a prompt', async () => {
+  vi.stubEnv('DSH_GO_SHARED_TUNING', '1')
+  const ledger = new CodexSubmissions()
+  const a = phone(ledger)
+  const active = { cwd, events: [], turn: 1, seq: 1, hasEarlier: false, activeTurnId: 'desktop' }
+  a.peer.readHiveHistory.mockResolvedValue(active)
+  await a.watch()
+  expect(await a.effort('ultra')).toMatchObject({ ok: true })
+  expect(await a.select('gpt-test@default')).toMatchObject({ ok: true })
+  expect(a.peer.tuneHiveTurn).toHaveBeenCalledWith(threadId, cwd, 'desktop', { effort: 'ultra' }, expect.any(Function))
+  expect(a.peer.tuneHiveTurn).toHaveBeenCalledWith(threadId, cwd, 'desktop', { model: 'gpt-test@default' }, expect.any(Function))
+  expect(await a.effort(null)).toMatchObject({ ok: false })
+  expect(a.peer.tuneHiveTurn).toHaveBeenCalledTimes(2)
+  expect(a.peer.call).not.toHaveBeenCalled()
+  expect(a.peer.startHiveTurn).not.toHaveBeenCalled()
+  expect(a.peer.enqueueHivePrompt).not.toHaveBeenCalled()
+  a.close()
+  expect(await phone(ledger).watch()).toMatchObject({ models: { current: 'follow' }, effort: { current: null } })
+})
+
+it('rejects a private desktop, a lost receipt and a stale watch without caching success', async () => {
+  vi.stubEnv('DSH_GO_SHARED_TUNING', '1')
+  const p = phone()
+  const active = { cwd, events: [], turn: 1, seq: 1, hasEarlier: false, activeTurnId: 'desktop' }
+  p.peer.readHiveHistory.mockResolvedValue(active)
+  await p.watch()
+  p.peer.tuneHiveTurn.mockResolvedValueOnce('unavailable').mockResolvedValueOnce('unknown')
+  expect(await p.select('gpt-test@priority')).toMatchObject({ ok: false, error: { code: 'unsupported' } })
+  expect(await p.effort('ultra')).toMatchObject({ ok: false, error: { code: 'unconfirmed' } })
+  p.peer.tuneHiveTurn.mockImplementationOnce(async () => { p.close(); return 'applied' })
+  expect(await p.effort('low')).toMatchObject({ ok: false })
+  expect(p.peer.tuneHiveTurn).toHaveBeenCalledTimes(3)
+  expect(p.peer.startHiveTurn).not.toHaveBeenCalled()
 })
 
 it('distinguishes an explicit standard tier from following the desktop without overrides', async () => {

@@ -33,6 +33,8 @@ import { setBoundedLru } from '../attention-tracker/helpers.js'
 import { codexBinaryCandidates, codexBinaryCandidatesAsync } from './binary-discovery.js'
 import { CodexFrameBuffer, MAX_BUFFERED_CODEX_FRAMES } from './frame-buffer.js'
 import { CodexHistoryReader } from './history-reader.js'
+import { applySharedTurn, type TurnReceipt } from './shared-turn.js'
+import type { TurnPick } from '../hive/go-tuning.js'
 import { CodexDrafts } from './visible-drafts.js'
 import { desktopActivity, desktopCandidate, type DesktopActivity } from './desktop-activity.js'
 import { archivedCodexPrefix } from '../hive/codex-observers.js'
@@ -77,6 +79,7 @@ export class CodexRemoteDomain {
   private readonly threadMeta = new Map<string, CodexThreadMeta>()
   private readonly pendingTaskNames = new Map<string, symbol>()
   private readonly inboundChains = new Map<string, Promise<void>>()
+  private activeBinary?: string
   private readonly hiveQueueWrites = new Set<string>()
   private readonly pendingRequestThreads = new Map<string | number, { id: string | number; threadId: string }>()
   private readonly workspaceAuthority: CodexWorkspaceAuthorityService
@@ -340,6 +343,41 @@ export class CodexRemoteDomain {
     const result = await read(thread.path, check)
     check()
     return result
+  }
+
+  // Only the authenticated owner watch can supply a target, never a wire
+  // RPC. Share the queue's lock, but never enqueue or acquire a writer.
+  async tuneHiveTurn(
+    connectionId: string, peer: CodexPeerBridge, threadId: string, cwd: string, turnId: string,
+    pick: TurnPick, current: () => boolean,
+  ): Promise<TurnReceipt> {
+    const device = this.peerDeviceIds.get(connectionId)
+    const binary = this.activeBinary
+    const service = this.appServer
+    if (!binary || !device || device === 'local' || this.peers.get(connectionId) !== peer ||
+      !queueUuid.test(threadId) || !queueUuid.test(turnId) || !cwd || cwd === '~' ||
+      normalizeCodexPathForCompare(cwd) === normalizeCodexPathForCompare(homedir()) ||
+      this.hiveQueueWrites.has(threadId)) return 'unavailable'
+    this.hiveQueueWrites.add(threadId)
+    try {
+      const check = this.captureCallScope(connectionId)
+      const ready = () => {
+        check()
+        return process.env.DSH_GO_OWNER_WATCH === '1' && process.env.DSH_GO_SHARED_TUNING === '1' &&
+          current() && this.available && this.appServer === service && this.peers.get(connectionId) === peer &&
+          this.peerDeviceIds.get(connectionId) === device && !this.approvalsAndTurns.getTurnOwner(threadId) &&
+          !this.approvalsAndTurns.hasPendingApprovalForThread(threadId)
+      }
+      return await this.useThread<TurnReceipt>(threadId, async () => {
+        if (!ready()) return 'unavailable'
+        const { thread } = await this.rpcContext.workspaceAuthority.readKnownThread(threadId)
+        if (!ready() || thread.id !== threadId || thread.cwd !== cwd || thread.archived || thread.historyOnly ||
+          thread.readOnly || typeof thread.path !== 'string' || !thread.path || typeof thread.model !== 'string' ||
+          !thread.model) return 'unavailable'
+        return applySharedTurn(binary, { threadId, turnId, cwd, model: thread.model, path: thread.path }, pick, ready)
+      })
+    } catch { return 'unavailable' }
+    finally { this.hiveQueueWrites.delete(threadId) }
   }
 
   // Private paired Go fallback only. The owning App Server decides when to
@@ -668,6 +706,7 @@ export class CodexRemoteDomain {
         await appServer.close().catch(() => undefined)
         return
       }
+      this.activeBinary = binary
       this.available = true
       this.state = 'ready'
       this.restartAttempt = 0

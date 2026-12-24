@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import type { CodexAppServerLike } from '../src/codex/app-server.js'
 import { CodexApprovalTurnCoordinator } from '../src/codex/approval-turn-coordinator.js'
+import * as shared from '../src/codex/shared-turn.js'
 import { CodexRemoteDomain } from '../src/codex/domain.js'
 import { goCodexHistory, goCodexThreadHistory, goTextItem, restorePromptIds } from '../src/hive/history.js'
 import { SafeLogger } from '../src/logging.js'
@@ -70,6 +71,36 @@ describe('private Go handoff to the desktop queue', () => {
   const queuedSubmission = { id: 'queue-entry', clientUserMessageId, input: normalized }
   const noTurns = async () => ({ data: [] })
   const current = () => true
+
+  it('binds shared tuning to the paired thread, exact path, live watch and the queue write lock', async () => {
+    vi.stubEnv('DSH_GO_OWNER_WATCH', '1')
+    vi.stubEnv('DSH_GO_SHARED_TUNING', '1')
+    const target = { ...thread, model: 'test', path: join(cwd, 'history') }
+    const pick = { effort: 'high' }
+    const spy = vi.spyOn(shared, 'applySharedTurn').mockResolvedValue('applied')
+    try {
+      await withPeer(noTurns, async (peer, methods, domain) => {
+        const send = () => peer.tuneHiveTurn(threadId, cwd, clientUserMessageId, pick, current)
+        const local = domain.createPeer({ connectionId: 'other', peerDeviceId: 'local' } as never, async () => undefined)!
+        expect(await local.tuneHiveTurn(threadId, cwd, clientUserMessageId, pick, current)).toBe('unavailable')
+        expect(await peer.tuneHiveTurn(threadId, cwd, clientUserMessageId, pick, () => false)).toBe('unavailable')
+        expect(await peer.tuneHiveTurn(threadId, scratch.cwd, clientUserMessageId, pick, current)).toBe('unavailable')
+        expect(await peer.tuneHiveTurn(threadId, cwd, 'invalid', pick, current)).toBe('unavailable')
+        expect(spy).not.toHaveBeenCalled()
+        const first = send()
+        expect(await send()).toBe('unavailable')
+        expect(await peer.enqueueHivePrompt(threadId, cwd, clientUserMessageId, input, current)).toBe(false)
+        expect(await first).toBe('applied')
+        expect(spy).toHaveBeenCalledOnce()
+        expect(spy).toHaveBeenCalledWith(expect.any(String), { cwd, threadId, turnId: clientUserMessageId,
+          model: target.model, path: target.path }, pick, expect.any(Function))
+        expect(methods).not.toContain('thread/resume')
+        expect(methods).not.toContain('turn/settings/update')
+        await expect(peer.call({ method: 'turn/settings/update', params: { threadId } }))
+          .rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+      }, async () => ({ thread: target }))
+    } finally { spy.mockRestore() }
+  })
 
   it('uses only a validated list/add pair and recognizes the same message without adding it twice', async () => {
     const calls: unknown[] = []

@@ -1,6 +1,6 @@
 # Run after building the plugin and its workspace dependencies.
 # Keep the opt-in package separate from the checked-in, ordinary upstream build.
-param([switch]$DesktopQueue)
+param([switch]$DesktopQueue, [switch]$SharedTuning)
 $ErrorActionPreference = 'Stop'
 $plugin = Split-Path -Parent $PSScriptRoot
 $root = [IO.Path]::GetFullPath((Join-Path $plugin '../..'))
@@ -15,6 +15,7 @@ try {
   if ($LASTEXITCODE -ne 0) { throw 'Version verification failed' }
   $options = @('--go-desktop')
   if ($DesktopQueue) { $options += '--desktop-queue' }
+  if ($SharedTuning) { $options += '--shared-tuning' }
   node scripts/build-bundles.mjs @options
   if ($LASTEXITCODE -ne 0) { throw 'Desktop bundle failed' }
   pnpm pack --pack-destination $out

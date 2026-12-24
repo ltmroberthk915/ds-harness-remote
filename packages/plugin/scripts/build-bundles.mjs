@@ -38,6 +38,7 @@ await buildBundle({
   // Explicit local build only. Shared builds retain upstream visibility defaults.
   define: process.argv.includes('--go-desktop') ? {
     'process.env.DSH_GO_OWNER_WATCH': '"1"',
+    'process.env.DSH_GO_SHARED_TUNING': process.argv.includes('--shared-tuning') ? '"1"' : '"0"',
     'process.env.DSH_GO_DESKTOP_QUEUE': process.argv.includes('--desktop-queue') ? '"1"' : '"0"',
     'process.env.DSH_REMOTE_CODEX_INCLUDE_PROJECTLESS': '"1"',
     'process.env.DSH_REMOTE_CODEX_ARCHIVED_PREVIEWS': '"1"',

@@ -59,6 +59,20 @@ function routes(raw: unknown) {
   return { options, primary }
 }
 
+// For a live turn only change the selected dimension, never fill in the
+// catalog default for the other setting or switch to a different model.
+export type TurnPick = { model: string } | { effort: string }
+
+export function liveTurnPatch(catalog: unknown, model: string, pick: TurnPick) {
+  const { options } = routes(catalog)
+  if ('model' in pick) {
+    const route = options.get(pick.model)
+    if (route?.model === model) return { serviceTier: route.tier }
+  } else if (options.get(model + '@default')?.levels.includes(pick.effort)) {
+    return { effort: pick.effort }
+  }
+}
+
 // The stock APK has a model grid and one independent effort selector.
 // Encode speed in the model option. Never accept raw fields as RPC options.
 export class GoTuning {
@@ -96,7 +110,34 @@ export class GoTuning {
     return menu.options.get(choice.model ?? (model + '@default'))
   }
 
-  async view(key: string) {
+  private readonly live = new Map<string, { turn: string; pick: Choice }>()
+
+  remember(key: string, turn: string, change: TurnPick) {
+    const prev = this.live.get(key)
+    this.live.delete(key)
+    this.live.set(key, { turn, pick: { ...(prev?.turn === turn ? prev.pick : {}), ...change } })
+    if (this.live.size > 32) this.live.delete(this.live.keys().next().value!)
+  }
+
+  changed(key: string, turn: string, field: 'model' | 'effort') {
+    const prev = this.live.get(key)
+    return prev?.turn === turn && !!prev.pick[field]
+  }
+
+  turnEvents(key: string, active: string | undefined, finished: string | undefined, snapshot: boolean) {
+    const applied = this.live.get(key)
+    if (!applied) return []
+    const ended = finished === applied.turn || (!!active && active !== applied.turn)
+    if (!ended && (!snapshot || applied.turn !== active)) return []
+    if (ended) this.live.delete(key)
+    const choice = ended ? this.choices.read(this.device, key) : applied.pick
+    return [
+      ...(applied.pick.model ? [{ type: 'model.changed', model: choice.model ?? 'follow' }] : []),
+      ...(applied.pick.effort ? [{ type: 'effort.changed', effort: choice.effort ?? null }] : []),
+    ]
+  }
+
+  async view(key: string, turn?: string) {
     const menu = await this.load()
     if (!menu?.options.size) return {}
     const choice = this.choices.read(this.device, key)
@@ -107,6 +148,10 @@ export class GoTuning {
     const options = Array.from(menu.options.values(), ({ id, label, description }) => ({ id, label, description }))
     // The client's effort list is static until the next attachment. Always
     // recheck the combination on changes and before dispatch.
+    if (turn) {
+      follow.description = '共享服务仅调本轮后续步骤，桌面独占时不可调'
+      for (const option of options) option.description = '仅限共享服务当前模型 · ' + option.description
+    }
     const levels = strengths.filter(id => Array.from(menu.options.values()).some(r => r.levels.includes(id)))
       .map(id => ({ id, label: labels[id] }))
     return { models: { current: choice.model ?? 'follow', options: [follow, ...options] },
