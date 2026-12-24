@@ -28,6 +28,7 @@ import { GoDesktopPictures } from './go-desktop-pictures.js'
 import { pendingEvent } from './go-followups.js'
 
 const maxDirectSessions = 8
+const archivedCodexPrefix = 'archived:'
 const hiveKey = z.string().min(1).max(256)
 // ACP native ids can occupy all 256 characters before Go adds the backend.
 const hiveSessionKey = z.union([hiveKey, z.string().max(293).regex(/^(claude|acp:[a-zA-Z0-9_-]{1,32})\/.{1,256}$/)])

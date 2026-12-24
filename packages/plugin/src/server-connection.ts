@@ -1592,7 +1592,7 @@ export class HostServerConnection {
     const goRelay = process.env.DSH_GO_OWNER_WATCH === '1'
     const settling = goRelay && (this.goRelayRestarts?.get(tunnel.peer.deviceId) ?? 0) > performance.now()
     const wireBytes = Buffer.byteLength(wireFrame, 'utf8')
-    const pacer = tunnel.relayPacer ??= new RelaySendPacer(goRelay ? { burstBytes: 128 * 1024 } : undefined)
+    const pacer = tunnel.relayPacer ??= new RelaySendPacer({ burstBytes: goRelay ? 128 * 1024 : HOST_RELAY_WINDOW_BYTES })
     await pacer.consume(
       wireBytes,
       () => this.tunnels.get(tunnel.connectionId) === tunnel && tunnel.channel !== undefined && socket.readyState === 1,
@@ -1603,10 +1603,11 @@ export class HostServerConnection {
     // Bound queued data *including* this frame. Keep room for the next
     // heartbeat without interleaving fragments. A fresh link after a 4008
     // data close admits one full frame at a time until the queue stabilizes.
-    const highWaterBytes = Math.max(0, (settling ? 72 : 144) * 1024 - wireBytes)
+    const windowBytes = goRelay ? (settling ? 72 : 144) * 1024 : HOST_RELAY_WINDOW_BYTES
+    const highWaterBytes = Math.max(0, windowBytes - wireBytes)
     await waitForRelayCapacity(socket, goRelay
       ? { highWaterBytes, stallTimeoutMs: 9500, maxWaitMs: 12_000 }
-      : undefined)
+      : { highWaterBytes })
     if (this.tunnels.get(tunnel.connectionId) !== tunnel || tunnel.channel === undefined) {
       throw new Error('Relay tunnel closed')
     }
@@ -1979,6 +1980,7 @@ interface DrainingLeg {
   readonly dispose: () => void
 }
 
+const HOST_RELAY_WINDOW_BYTES = 256 * 1024
 const LARGE_RPC_RESPONSE_PRIORITY_THRESHOLD_BYTES = 32 * 1024
 
 export class ServerNoiseChannel implements AuthenticatedPeerChannel {
@@ -2150,7 +2152,9 @@ export class ServerNoiseChannel implements AuthenticatedPeerChannel {
 
   async sendEncoded(message: RemoteMessage, encoded: Uint8Array): Promise<void> {
     if (this.closed) throw new Error('secure channel is closed')
-    const priority = this.mode === 'Relay' && (message.type !== 'rpc.response' || encoded.byteLength <= LARGE_RPC_RESPONSE_PRIORITY_THRESHOLD_BYTES)
+    // Schedule only whole messages before encryption. Never interleave Noise fragments.
+    const prioritizeInteractive = this.mode === 'Relay' || this.mode === 'P2P'
+    const priority = prioritizeInteractive && (message.type !== 'rpc.response' || encoded.byteLength <= LARGE_RPC_RESPONSE_PRIORITY_THRESHOLD_BYTES)
       ? 'high'
       : 'normal'
     await this.sends.run(encoded.byteLength, async () => {
