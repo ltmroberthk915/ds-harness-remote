@@ -90,6 +90,11 @@ export class CodexPeerBridge {
     return this.domain.tuneHiveTurn(this.context.connectionId, this, threadId, cwd, turnId, pick, current)
   }
 
+  async steerHiveTurn(threadId: string, cwd: string, turnId: string, input: unknown[], current: () => boolean) {
+    this.requireOpen()
+    return this.domain.steerHiveTurn(this.context.connectionId, this, threadId, cwd, turnId, input, current)
+  }
+
   async hiveModels() {
     this.requireOpen()
     return this.callDomain({ method: 'model/list', params: { limit: 100, includeHidden: false } }, false)
@@ -130,10 +135,16 @@ export class CodexPeerBridge {
   }
 
   async enqueueHivePrompt(threadId: string, cwd: string, clientUserMessageId: string, input: unknown[],
-    current: () => boolean): Promise<boolean> {
+    current: () => boolean, ledger?: ReadonlyMap<string, string>, onReceipt?: (queueId: string) => void): Promise<boolean> {
     if (this.closed) return false
     return this.domain.enqueueHivePrompt(this.context.connectionId, this, threadId, cwd, clientUserMessageId,
-      input, () => !this.closed && current())
+      input, () => !this.closed && current(), ledger, onReceipt)
+  }
+
+  async hiveQueue(threadId: string, cwd: string, ledger: ReadonlyMap<string, string>,
+    current: () => boolean, remove?: string) {
+    if (this.closed) return
+    return this.domain.hiveQueue(this.context.connectionId, this, threadId, cwd, ledger, () => !this.closed && current(), remove)
   }
 
   async readHiveHistory(threadId: string, cwd?: string, limit?: number, prepareResume = false,

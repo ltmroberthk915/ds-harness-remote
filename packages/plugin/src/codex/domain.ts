@@ -33,7 +33,8 @@ import { setBoundedLru } from '../attention-tracker/helpers.js'
 import { codexBinaryCandidates, codexBinaryCandidatesAsync } from './binary-discovery.js'
 import { CodexFrameBuffer, MAX_BUFFERED_CODEX_FRAMES } from './frame-buffer.js'
 import { CodexHistoryReader } from './history-reader.js'
-import { applySharedTurn, type TurnReceipt } from './shared-turn.js'
+import { GoNativeQueue, type NativeQueueCall } from './go-native-queue.js'
+import { applySharedTurn, steerSharedTurn, type SharedTarget, type TurnReceipt } from './shared-turn.js'
 import type { TurnPick } from '../hive/go-tuning.js'
 import { CodexDrafts } from './visible-drafts.js'
 import { desktopActivity, desktopCandidate, type DesktopActivity } from './desktop-activity.js'
@@ -81,6 +82,7 @@ export class CodexRemoteDomain {
   private readonly inboundChains = new Map<string, Promise<void>>()
   private activeBinary?: string
   private readonly hiveQueueWrites = new Set<string>()
+  private readonly nativeQueue = new GoNativeQueue()
   private readonly pendingRequestThreads = new Map<string | number, { id: string | number; threadId: string }>()
   private readonly workspaceAuthority: CodexWorkspaceAuthorityService
   private readonly drafts = new CodexDrafts()
@@ -351,6 +353,23 @@ export class CodexRemoteDomain {
     connectionId: string, peer: CodexPeerBridge, threadId: string, cwd: string, turnId: string,
     pick: TurnPick, current: () => boolean,
   ): Promise<TurnReceipt> {
+    return this.withSharedTurn(connectionId, peer, threadId, cwd, turnId, current,
+      (binary, target, ready) => applySharedTurn(binary, target, pick, ready))
+  }
+
+  async steerHiveTurn(
+    connectionId: string, peer: CodexPeerBridge, threadId: string, cwd: string, turnId: string,
+    input: unknown[], current: () => boolean,
+  ): Promise<TurnReceipt> {
+    return this.withSharedTurn(connectionId, peer, threadId, cwd, turnId,
+      () => process.env.DSH_GO_DESKTOP_QUEUE === '1' && current(),
+      (binary, target, ready) => steerSharedTurn(binary, target, input, ready))
+  }
+
+  private async withSharedTurn(
+    connectionId: string, peer: CodexPeerBridge, threadId: string, cwd: string, turnId: string,
+    current: () => boolean, run: (binary: string, target: SharedTarget, ready: () => boolean) => Promise<TurnReceipt>,
+  ): Promise<TurnReceipt> {
     const device = this.peerDeviceIds.get(connectionId)
     const binary = this.activeBinary
     const service = this.appServer
@@ -359,6 +378,7 @@ export class CodexRemoteDomain {
       normalizeCodexPathForCompare(cwd) === normalizeCodexPathForCompare(homedir()) ||
       this.hiveQueueWrites.has(threadId)) return 'unavailable'
     this.hiveQueueWrites.add(threadId)
+    let dispatched = false
     try {
       const check = this.captureCallScope(connectionId)
       const ready = () => {
@@ -368,72 +388,97 @@ export class CodexRemoteDomain {
           this.peerDeviceIds.get(connectionId) === device && !this.approvalsAndTurns.getTurnOwner(threadId) &&
           !this.approvalsAndTurns.hasPendingApprovalForThread(threadId)
       }
-      return await this.useThread<TurnReceipt>(threadId, async () => {
+      const outcome = await this.useThread<TurnReceipt>(threadId, async () => {
         if (!ready()) return 'unavailable'
         const { thread } = await this.rpcContext.workspaceAuthority.readKnownThread(threadId)
         if (!ready() || thread.id !== threadId || thread.cwd !== cwd || thread.archived || thread.historyOnly ||
-          thread.readOnly || typeof thread.path !== 'string' || !thread.path || typeof thread.model !== 'string' ||
+          thread.readOnly || thread.canAcceptDirectInput === false ||
+          typeof thread.path !== 'string' || !thread.path || typeof thread.model !== 'string' ||
           !thread.model) return 'unavailable'
-        return applySharedTurn(binary, { threadId, turnId, cwd, model: thread.model, path: thread.path }, pick, ready)
+        const receipt = await run(binary, { threadId, turnId, cwd, model: thread.model, path: thread.path }, ready)
+        dispatched = receipt !== 'unavailable'
+        return receipt
       })
-    } catch { return 'unavailable' }
+      return outcome === 'applied' && !ready() ? 'unknown' : outcome
+    } catch { return dispatched ? 'unknown' : 'unavailable' }
     finally { this.hiveQueueWrites.delete(threadId) }
   }
 
-  // Private paired Go fallback only. The owning App Server decides when to
-  // consume the queue. Never resume, start or transfer ownership here.
-  async enqueueHivePrompt(
-    connectionId: string, peer: CodexPeerBridge, threadId: string, cwd: string,
-    clientUserMessageId: string, input: unknown[], current: () => boolean,
-  ): Promise<boolean> {
+  // Private paired Go operations only. One transaction per thread, sharing
+  // the writer lock with live tuning. Neither queue operation resumes a writer.
+  private async withHiveQueue<T>(
+    connectionId: string, peer: CodexPeerBridge, threadId: string, cwd: string, current: () => boolean,
+    run: (call: NativeQueueCall, device: string) => Promise<T>,
+  ): Promise<T | undefined> {
     const device = this.peerDeviceIds.get(connectionId)
     if (!device || device === 'local' || this.peers.get(connectionId) !== peer ||
-      process.env.DSH_GO_OWNER_WATCH !== '1' || !queueUuid.test(threadId) || !queueUuid.test(clientUserMessageId) ||
-      !cwd || cwd === '~' || normalizeCodexPathForCompare(cwd) === normalizeCodexPathForCompare(homedir())) return false
-    // useThread protects against unload, but does not serialize concurrent
-    // callers. Reject a second list/add pair until the first one has settled.
-    if (this.hiveQueueWrites.has(threadId)) return false
+      process.env.DSH_GO_OWNER_WATCH !== '1' || !queueUuid.test(threadId) || !cwd || cwd === '~' ||
+      normalizeCodexPathForCompare(cwd) === normalizeCodexPathForCompare(homedir()) ||
+      this.hiveQueueWrites.has(threadId)) return
     this.hiveQueueWrites.add(threadId)
-    let attempted = false
+    let mutated = false
     try {
       const check = this.captureCallScope(connectionId)
       const ready = () => {
         check()
-        return process.env.DSH_GO_OWNER_WATCH === '1' && current() &&
-          !this.approvalsAndTurns.getTurnOwner(threadId) && !this.approvalsAndTurns.hasPendingApprovalForThread(threadId)
+        if (process.env.DSH_GO_OWNER_WATCH !== '1' || this.peerDeviceIds.get(connectionId) !== device || !current() ||
+          this.approvalsAndTurns.getTurnOwner(threadId) || this.approvalsAndTurns.hasPendingApprovalForThread(threadId)) {
+          throw new Error('Queue scope changed')
+        }
       }
-      const parsed = parseCodexCall('turn/start', { threadId, input })
-      const blocks = mapCodexImageInputs(parsed.params).input as Record<string, unknown>[]
-      const normalized = blocks.map(block => block.type === 'text'
-        ? { type: 'text', text: block.text, text_elements: [] }
-        : { type: 'image', url: block.url })
-      return await this.useThread(threadId, async () => {
-        if (!ready()) return false
+      const outcome = await this.useThread(threadId, async () => {
+        ready()
         const { thread } = await this.rpcContext.workspaceAuthority.readKnownThread(threadId)
-        if (!ready() || thread.id !== threadId || thread.cwd !== cwd ||
-          thread.archived || thread.historyOnly || thread.readOnly) return false
-        const page = await this.callUpstream('thread/queue/list', { threadId, limit: 2 }, 3_000)
-        if (!ready() || !isRecord(page) || !Array.isArray(page.data) || page.nextCursor != null) return false
-        if (page.data.length) {
-          return page.data.length === 1 && isRecord(page.data[0]) && page.data[0].clientUserMessageId === clientUserMessageId
-        }
-        // An add timeout is ambiguous. Never turn it into a retryable rejection.
-        attempted = true
-        const result = await this.callUpstream('thread/queue/add', { threadId, clientUserMessageId, input: normalized }, 5_000)
-        check()
-        const receipt = isRecord(result) ? result.queuedSubmission : undefined
-        if (!current() || !isRecord(receipt) || receipt.clientUserMessageId !== clientUserMessageId ||
-          typeof receipt.id !== 'string' || !receipt.id) {
-          throw new RpcError('CODEX_QUEUE_UNCONFIRMED', 'Codex queue delivery could not be confirmed.')
-        }
-        return true
+        ready()
+        if (thread.id !== threadId || thread.cwd !== cwd || thread.archived || thread.historyOnly ||
+          thread.readOnly || thread.canAcceptDirectInput === false) return
+        const result = await run(async (method, params) => {
+          ready()
+          const write = method !== 'thread/queue/list'
+          if (write && mutated) throw new Error('Queue mutation already dispatched')
+          if (write) mutated = true
+          const value = await this.callUpstream(method, { ...params, threadId }, write ? 5_000 : 3_000)
+          ready()
+          return value
+        }, device)
+        return result
       })
-    } catch (error) {
-      if (attempted) throw error
-      return false
+      // useThread may await a pending release after the last upstream call.
+      ready()
+      return outcome
+    } catch {
+      if (mutated) throw new RpcError('CODEX_QUEUE_UNCONFIRMED', 'Codex queue operation could not be confirmed.')
+      return
     } finally {
       this.hiveQueueWrites.delete(threadId)
     }
+  }
+
+  async enqueueHivePrompt(
+    connectionId: string, peer: CodexPeerBridge, threadId: string, cwd: string,
+    clientUserMessageId: string, input: unknown[], current: () => boolean,
+    ledger?: ReadonlyMap<string, string>, onReceipt?: (queueId: string) => void,
+  ): Promise<boolean> {
+    if (!queueUuid.test(clientUserMessageId)) return false
+    let normalized: unknown[]
+    try {
+      const parsed = parseCodexCall('turn/start', { threadId, input })
+      const blocks = mapCodexImageInputs(parsed.params).input as Record<string, unknown>[]
+      normalized = blocks.map(block => block.type === 'text'
+        ? { type: 'text', text: block.text, text_elements: [] }
+        : { type: 'image', url: block.url })
+    } catch { return false }
+    return await this.withHiveQueue(connectionId, peer, threadId, cwd, current, (call, device) =>
+      this.nativeQueue.add(call, device, threadId, clientUserMessageId, normalized, ledger, onReceipt)) ?? false
+  }
+
+  async hiveQueue(
+    connectionId: string, peer: CodexPeerBridge, threadId: string, cwd: string, ledger: ReadonlyMap<string, string>,
+    current: () => boolean, remove?: string,
+  ) {
+    if (remove !== undefined && !queueUuid.test(remove)) return
+    return this.withHiveQueue(connectionId, peer, threadId, cwd, current, (call, device) =>
+      this.nativeQueue.inspect(call, device, threadId, ledger, remove))
   }
 
   /** Internal Go reader. Discard native tool bodies during pagination. */
@@ -736,6 +781,7 @@ export class CodexRemoteDomain {
   }
 
   private resetLifecycleMaps(): void {
+    this.nativeQueue.clear()
     this.threadMeta.clear()
     this.pendingTaskNames.clear()
     this.threadLifecycle.reset()

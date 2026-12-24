@@ -3,11 +3,22 @@ import { Buffer } from 'node:buffer'
 import { Duplex } from 'node:stream'
 import type { Socket } from 'node:net'
 import { WebSocket } from 'ws'
+import { z } from 'zod'
 import { spawnCommandAsync } from '../acp/windows-spawn.js'
 import { PLUGIN_VERSION } from '../version.js'
+import { isCanonicalBase64 } from './codex-image-codec.js'
 
-const methods = new Set(['thread/loaded/list', 'thread/read', 'thread/turns/list', 'model/list', 'turn/settings/update'])
+const methods = new Set(['thread/loaded/list', 'thread/read', 'thread/turns/list', 'model/list', 'turn/settings/update', 'turn/steer'])
 const fields = new Set(['threadId', 'turnId', 'effort', 'serviceTier'])
+const steer = z.object({
+  threadId: z.string().min(1).max(256),
+  expectedTurnId: z.string().min(1).max(256),
+  input: z.array(z.union([
+    z.object({ type: z.literal('text'), text: z.string().min(1).max(64 * 1024), text_elements: z.tuple([]) }).strict(),
+    z.object({ type: z.literal('image'), url: z.string().refine(url =>
+      /^data:image\/(?:png|jpeg|webp);base64,/.test(url) && isCanonicalBase64(url.slice(url.indexOf(',') + 1))) }).strict(),
+  ])).min(1).max(5),
+}).strict()
 export class SharedRejection extends Error {}
 const unavailable = () => new Error('Shared Codex proxy unavailable')
 type Call = (method: string, params: Record<string, unknown>) => Promise<unknown>
@@ -39,7 +50,10 @@ export async function withSharedProxy<T>(binary: string, run: (call: Call) => Pr
     if (stopped || ws?.readyState !== WebSocket.OPEN || next >= 64 || pending.size >= 4) throw unavailable()
     const id = ++next
     const payload = JSON.stringify({ id, method, params })
-    if (Buffer.byteLength(payload) > 16 * 1024) throw unavailable()
+    // Go's image limit is 1 MiB before base64 encoding. All controls stay small.
+    if (Buffer.byteLength(payload) > (method === 'turn/steer' ? 2 * 1024 * 1024 : 16 * 1024)) {
+      throw new SharedRejection('Shared request too large')
+    }
     return new Promise((resolve, reject) => {
       pending.set(id, { resolve, reject })
       try { ws!.send(payload, error => { if (error) stop() }) } catch { stop() }
@@ -47,6 +61,12 @@ export async function withSharedProxy<T>(binary: string, run: (call: Call) => Pr
   }
   const call: Call = async (method, params) => {
     if (!methods.has(method)) throw new Error('Unsupported shared Codex operation')
+    if (method === 'turn/steer') {
+      const parsed = steer.safeParse(params)
+      if (written || !parsed.success) throw new SharedRejection('Invalid shared Codex input')
+      written = true
+      return request(method, parsed.data)
+    }
     if (method === 'turn/settings/update') {
       if (written || typeof params.threadId !== 'string' || typeof params.turnId !== 'string' ||
         Object.keys(params).length !== 3 || Object.keys(params).some(field => !fields.has(field))) throw new Error('Invalid shared Codex settings')

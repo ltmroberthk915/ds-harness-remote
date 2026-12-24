@@ -185,3 +185,114 @@ it('silently takes an entry without cancelling expiry for a replacement', () => 
   vi.advanceTimersByTime(15 * 60_000)
   expect(notify).toHaveBeenCalledOnce()
 })
+
+const queueAction = (action: 'steer' | 'delete', itemId = 'queued') => ({ op: 'queue-action', key, itemId, action })
+
+async function runningWriter() {
+  vi.stubEnv('DSH_GO_DESKTOP_QUEUE', '1')
+  const client = phone(new CodexSubmissions(), {})
+  await client.submit({ op: 'open', backend: 'codex', target: { kind: 'create', cwd: '/project' } })
+  await client.next()
+  await client.submit({ op: 'submit', key, input: { text: 'first', clientMessageId: 'opening' } })
+  await client.next()
+  expect(await client.submit()).toMatchObject({ result: { accepted: true } })
+  expect((await client.next()).events).toContainEqual({ type: 'pending.changed', items: [
+    { id: 'queued', text: '[图片 × 1]', placement: 'followup', imageCount: 1, canDelete: true, canSteer: true },
+  ] })
+  return client
+}
+
+it('steers a specific pending message at most once, including its original image, without starting a new turn', async () => {
+  const client = await runningWriter()
+  const { peer, submit, next } = client
+  peer.call.mockResolvedValueOnce({ turnId: 'next' })
+  const results = await Promise.all([submit(queueAction('steer')), submit(queueAction('delete'))])
+  expect(results.map(reply => reply.result)).toMatchObject([{ accepted: true }, { accepted: false }])
+  expect(peer.call).toHaveBeenLastCalledWith({ method: 'turn/steer', params: {
+    threadId: 'chat', expectedTurnId: 'next', input: [{ type: 'image', mediaType: 'image/png', data: png }],
+  } })
+  const frame = await next()
+  expect(frame.events).toContainEqual({ type: 'pending.changed', items: [] })
+  expect(frame.events).toContainEqual(expect.objectContaining({ type: 'user.message', id: 'queued' }))
+  expect(JSON.stringify(frame)).not.toContain('turn.start')
+  expect(await submit(queueAction('steer'))).toMatchObject({ result: { accepted: false } })
+  expect(peer.call).toHaveBeenCalledTimes(3)
+})
+
+it('removes only the matching private followup and never dispatches a deletion to Codex', async () => {
+  const { submit, next, peer } = await runningWriter()
+  expect(await submit(queueAction('delete', 'other'))).toMatchObject({ result: { accepted: false } })
+  expect(await submit({ ...queueAction('delete'), threadId: 'other' })).toMatchObject({ ok: false })
+  expect(await submit(queueAction('delete'))).toMatchObject({ result: { accepted: true } })
+  expect((await next()).events).toContainEqual({ type: 'pending.changed', items: [] })
+  expect(await submit(queueAction('delete'))).toMatchObject({ result: { accepted: false } })
+  expect(peer.call).toHaveBeenCalledTimes(2)
+})
+
+it('never auto-drains a steer that lost its acknowledgement, even while the turn completes', async () => {
+  const { submit, host, peer, next } = await runningWriter()
+  const { streamId } = peer.openStream.mock.calls[0]![0]
+  peer.call.mockImplementationOnce(async () => {
+    host.consume({ streamId, frame: { method: 'turn/completed', params: { turn: { id: 'next', status: 'completed' } } } } as never)
+    throw new Error('transport lost')
+  })
+  expect(await submit(queueAction('steer'))).toMatchObject({ ok: false, error: { code: 'submission-unknown' } })
+  expect((await next()).events).toContainEqual({ type: 'pending.changed', items: [] })
+  await new Promise<void>(resolve => setImmediate(resolve))
+  expect(await submit()).toMatchObject({ result: { accepted: false } })
+  expect(peer.call).toHaveBeenCalledTimes(3)
+})
+
+it('keeps desktop receipts scoped to the sending device, retires its row and never steers a native queue item', async () => {
+  vi.stubEnv('DSH_GO_DESKTOP_QUEUE', '1')
+  const ledger = new CodexSubmissions()
+  const { peer, next, submit } = phone(ledger, { activeTurnId: 'desktop' })
+  const preview = vi.fn(async (_id: string, _cwd: string, ids: Map<string, string>, current: () => boolean, remove?: string) => {
+    if (!current()) return
+    return remove ? { items: [], deleted: true } : {
+      items: [...ids.keys()].map(clientId => ({ clientId, text: 'preview', imageCount: 1 })),
+    }
+  })
+  const add = vi.fn(async (_id: string, _cwd: string, _client: string, _input: unknown, current: () => boolean,
+    _ids: unknown, ack: (id: string) => void) => { ack('native-row'); return current() })
+  Object.assign(peer, { hiveQueue: preview, enqueueHivePrompt: add })
+  await next()
+  expect(preview).not.toHaveBeenCalled()
+  expect(await submit()).toMatchObject({ result: { accepted: true } })
+  expect((await next()).events).toContainEqual(expect.objectContaining({ type: 'pending.changed', claimed: ['queued'] }))
+  const id = add.mock.calls[0]![2]
+  const item = 'desktop:' + id
+  expect(ledger.nativeQueue('other', key).size).toBe(0)
+  const shown = await next()
+  expect(shown.events).toContainEqual(expect.objectContaining({ type: 'pending.changed', items: [
+    expect.objectContaining({ id: item, imageCount: 1, canDelete: true, canSteer: false }),
+  ] }))
+  expect(JSON.stringify(shown)).not.toContain('native-row')
+  expect(await submit(queueAction('delete', 'desktop:unknown'))).toMatchObject({ result: { accepted: false } })
+  expect(await submit(queueAction('steer', item))).toMatchObject({ result: { accepted: false } })
+  expect(await submit(queueAction('delete', item))).toMatchObject({ result: { accepted: true } })
+  expect((await next()).events).toContainEqual(expect.objectContaining({ type: 'pending.changed', items: [] }))
+  expect(ledger.nativeQueue('mine', key).size).toBe(0)
+  expect(await submit(queueAction('delete', item))).toMatchObject({ result: { accepted: false } })
+  expect(preview.mock.calls.filter(call => call[4])).toHaveLength(1)
+  await submit()
+  expect(add).toHaveBeenCalledOnce()
+  expect(peer.call).not.toHaveBeenCalled()
+})
+
+it('only steers an exact shared turn and never converts unavailable or unknown into a followup', async () => {
+  vi.stubEnv('DSH_GO_DESKTOP_QUEUE', '1')
+  const { peer, next, submit } = phone(new CodexSubmissions(), { activeTurnId: 'desktop' })
+  const steer = vi.fn().mockResolvedValueOnce('unavailable').mockResolvedValueOnce('applied').mockResolvedValueOnce('unknown')
+  const add = vi.fn()
+  Object.assign(peer, { steerHiveTurn: steer, enqueueHivePrompt: add })
+  await next()
+  const send = (id: string) => submit({ ...request, placement: 'steer', input: { ...input, clientMessageId: id } })
+  expect(await send('1')).toMatchObject({ result: { accepted: false } })
+  expect(await send('2')).toMatchObject({ result: { accepted: true } })
+  for (let i = 0; i < 2; i++) expect(await send('3')).toMatchObject({ ok: false, error: { code: 'submission-unknown' } })
+  expect(steer).toHaveBeenCalledTimes(3)
+  expect(steer).toHaveBeenCalledWith('chat', '/project', 'desktop', expect.any(Array), expect.any(Function))
+  expect(add).not.toHaveBeenCalled()
+  expect(peer.call).not.toHaveBeenCalled()
+})

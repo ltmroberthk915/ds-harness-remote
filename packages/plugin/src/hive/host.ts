@@ -26,7 +26,7 @@ import { CodexSubmissions, SubmissionUnknown } from './codex-submissions.js'
 import { goImageLimits, goImages, codexInput, promptLabel } from './go-images.js'
 import { GoTuning } from './go-tuning.js'
 import { GoDesktopPictures } from './go-desktop-pictures.js'
-import { pendingEvent } from './go-followups.js'
+import { DesktopQueueWatch, pendingEvent } from './go-followups.js'
 
 const maxDirectSessions = 8
 const hiveKey = z.string().min(1).max(256)
@@ -56,7 +56,7 @@ const hiveRequest = z.discriminatedUnion('op', [
   z.object({ op: z.literal('mode'), key: hiveSessionKey, mode: directMode }).strict(),
   z.object({ op: z.literal('attach'), key: hiveSessionKey, feed: z.literal(true) }).strict(),
   z.object({ op: z.literal('close'), key: hiveSessionKey }).strict(),
-  z.object({ op: z.literal('submit'), key: hiveSessionKey, placement: z.enum(['turn', 'followup']).optional(),
+  z.object({ op: z.literal('submit'), key: hiveSessionKey, placement: z.enum(['turn', 'followup', 'steer']).optional(),
     input: z.object({ text: z.string().max(64 * 1024).default(''), clientMessageId: hiveKey, images: goImages.optional() })
       .strict().refine(input => !!input.text.trim() || !!input.images?.length) }).strict(),
   z.object({ op: z.literal('cancel'), key: hiveSessionKey, target: z.object({ instanceId: hiveKey, turnToken: z.number().int() }).strict().optional() }).strict(),
@@ -65,6 +65,9 @@ const hiveRequest = z.discriminatedUnion('op', [
   z.object({ op: z.literal('permission'), key: hiveSessionKey, requestId: hiveKey, decision: onceDecision }).strict(),
 ])
 const hiveEnvelope = z.object({ args: z.object({ request: hiveRequest }).strict() }).strict()
+const queueRequest = z.object({ op: z.literal('queue-action'), key: hiveSessionKey, itemId: hiveKey,
+  action: z.enum(['steer', 'delete']) }).strict()
+const queueEnvelope = z.object({ args: z.object({ request: queueRequest }).strict() }).strict()
 const tuningEnvelope = z.object({ args: z.object({ request: z.discriminatedUnion('op', [
   z.object({ op: z.literal('model'), key: hiveSessionKey, model: hiveKey }).strict(),
   z.object({ op: z.literal('effort'), key: hiveSessionKey, effort: z.string().min(1).max(16).nullable() }).strict(),
@@ -109,7 +112,7 @@ const hiveSubscription = z.object({
     }).strict(),
   }).strict(),
 }).strict()
-type Peer = Pick<CodexPeerBridge, 'call' | 'openStream' | 'closeStream' | 'respond'> & Partial<Pick<CodexPeerBridge, 'readHiveHistory' | 'readHivePicture' | 'enqueueHivePrompt' | 'probeHiveDesktop' | 'hiveRevision' | 'startHiveTurn' | 'hiveModels' | 'tuneHiveTurn'>>
+type Peer = Pick<CodexPeerBridge, 'call' | 'openStream' | 'closeStream' | 'respond'> & Partial<Pick<CodexPeerBridge, 'readHiveHistory' | 'readHivePicture' | 'enqueueHivePrompt' | 'hiveQueue' | 'steerHiveTurn' | 'probeHiveDesktop' | 'hiveRevision' | 'startHiveTurn' | 'hiveModels' | 'tuneHiveTurn'>>
 type Claim = NonNullable<ReturnType<CodexObservers['claim']>>
 type AcpPeer = Pick<AcpPeerBridge, 'hasStreamFor' | 'call' | 'callHive' | 'openStream' | 'closeStream' | 'respond'>
 interface Agent { id: string; label: string; acp?: string }
@@ -663,13 +666,110 @@ export class HiveHost {
     const id = [bytes.subarray(0, 4), bytes.subarray(4, 6), bytes.subarray(6, 8),
       bytes.subarray(8, 10), bytes.subarray(10, 16)].map(b => b.toString('hex')).join('-')
     let accepted: boolean
+    let queueId: string | undefined
     try {
-      accepted = await this.peer.enqueueHivePrompt(key.slice('codex/'.length), scope.cwd, id, codexInput(input.text, input.images), current)
+      const blocks = codexInput(input.text, input.images)
+      const thread = key.slice('codex/'.length)
+      accepted = this.peer.hiveQueue
+        ? await this.peer.enqueueHivePrompt(thread, scope.cwd, id, blocks, current,
+          this.submissions.nativeQueue(this.peerDeviceId, key), receipt => { queueId = receipt })
+        : await this.peer.enqueueHivePrompt(thread, scope.cwd, id, blocks, current)
     } catch { throw new SubmissionUnknown() }
     if (!accepted) return { accepted: false, reason: '未发送。电脑端队列已有消息或暂不可用，请检查原对话后再试。' }
-    this.submissions.confirmQueued(this.peerDeviceId, key, input.clientMessageId)
+    this.submissions.confirmQueued(this.peerDeviceId, key, input.clientMessageId, queueId ? { clientId: id, queueId } : undefined)
     this.feeds.wakeOwner(scope.feed)
     return { accepted: true }
+  }
+
+  private async steerGo(key: string, input: Extract<z.infer<typeof hiveRequest>, { op: 'submit' }>['input'], expected?: string) {
+    const scope = this.inputState(key)
+    const turn = scope?.active
+    const denied = { accepted: false, reason: '当前轮次不支持插话或已结束。消息未插入。' }
+    if (!scope || !turn || !scope.busy || (expected && expected !== turn)) return denied
+    const session = this.sessions.get(key)
+    const current = () => {
+      const now = this.inputState(key)
+      return process.env.DSH_GO_DESKTOP_QUEUE === '1' && this.available() && now?.busy === true &&
+        now.cwd === scope.cwd && now.feed === scope.feed && now.active === turn && this.feeds.ownerWatched(scope.feed) &&
+        this.sessions.get(key) === session
+    }
+    if (!current()) return denied
+    const { clientMessageId, text, images } = input
+    const blocks = codexInput(text, images)
+    if (!session) {
+      if (!this.observers.has(key) || !this.peer.steerHiveTurn) return denied
+      const result = await this.peer.steerHiveTurn(key.slice('codex/'.length), scope.cwd, turn, blocks, current)
+        .catch(() => 'unknown')
+      if (result === 'unknown') throw new SubmissionUnknown()
+      return result === 'applied' ? { accepted: true } : denied
+    }
+    if (session.modeChange !== 'idle' || session.pendingSubmit || session.approvals.size ||
+      session.submitted.has(clientMessageId) || session.submitted.size >= 2048) return denied
+    session.submitted.add(clientMessageId)
+    try {
+      const result = await this.peer.call({ method: 'turn/steer', params: {
+        threadId: session.sessionId, expectedTurnId: turn, input: blocks,
+      } })
+      if (record(result).turnId !== turn) throw new SubmissionUnknown()
+      if (current()) {
+        const refs = images && this.pictures.project(key, blocks)
+        session.emit('user.message', { id: clientMessageId, anchor: clientMessageId, text: promptLabel(text, images?.length ?? 0),
+          source: 'user', blocks: [], ...(refs?.length ? { images: refs } : {}) })
+      }
+      return { accepted: true }
+    } catch { throw new SubmissionUnknown() }
+  }
+
+  private async desktopRows(key: string, feed: string, ids: Map<string, string>, remove?: string, signal?: AbortSignal) {
+    const scope = this.inputState(key)
+    const current = () => {
+      const now = this.inputState(key)
+      return !signal?.aborted && process.env.DSH_GO_DESKTOP_QUEUE === '1' && this.available() &&
+        now?.feed === feed && now.cwd === scope?.cwd && this.observers.has(key) && this.feeds.ownerWatched(feed)
+    }
+    if (!scope || !ids.size || !current() || !this.peer.hiveQueue) return
+    const result = await this.peer.hiveQueue(key.slice('codex/'.length), scope.cwd, ids, current, remove)
+    if (!result || !current()) return
+    this.submissions.reconcileQueue(this.peerDeviceId, key, ids, new Set(result.items.map(row => row.clientId)))
+    if (remove) this.feeds.wakeOwner(feed)
+    return result
+  }
+
+  private async queueAction({ key, itemId, action }: z.infer<typeof queueRequest>) {
+    const scope = this.inputState(key)
+    const denied = { accepted: false, reason: '消息已出队或操作不可用，请检查当前对话。' }
+    if (!scope || !this.available() || !this.feeds.ownerWatched(scope.feed)) return denied
+    const queue = this.submissions.followups
+    const waiting = queue.get(this.peerDeviceId, key)
+    if (!waiting || waiting.input.clientMessageId !== itemId) {
+      // Native queue deletion cannot be made atomic with a separate steer.
+      if (action !== 'delete' || !itemId.startsWith('desktop:')) return denied
+      const ids = this.submissions.nativeQueue(this.peerDeviceId, key)
+      const clientId = itemId.slice('desktop:'.length)
+      if (!ids.has(clientId)) return denied
+      const result = await this.desktopRows(key, scope.feed, ids, clientId)
+      return result?.deleted ? { accepted: true } : denied
+    }
+    if (waiting.moving || waiting.cwd !== scope.cwd) return denied
+    if (action === 'delete') {
+      if (!queue.take(this.peerDeviceId, key, waiting)) return denied
+      this.feeds.wakeOwner(scope.feed)
+      return { accepted: true }
+    }
+    if (!this.sessions.has(key) || waiting.after !== scope.active) return denied
+    waiting.moving = true
+    try {
+      const receipt = await this.steerGo(key, waiting.input, waiting.after)
+      if (receipt.accepted) queue.take(this.peerDeviceId, key, waiting)
+      return receipt
+    } catch (error) {
+      // Lost acknowledgement: never let completion submit the same text again.
+      queue.take(this.peerDeviceId, key, waiting)
+      throw error
+    } finally {
+      waiting.moving = false
+      this.feeds.wakeOwner(scope.feed)
+    }
   }
 
   private submitGo(req: Extract<z.infer<typeof hiveRequest>, { op: 'submit' }>) {
@@ -678,6 +778,7 @@ export class HiveHost {
     if (!this.directGo || (!scope && (req.input.images || req.placement === 'followup'))) {
       return Promise.resolve({ accepted: false, reason: '当前会话不可写，请重新连接可写的 Codex 对话。' })
     }
+    if (req.placement === 'steer') return this.steerGo(req.key, req.input)
     if (queue.get(this.peerDeviceId, req.key)) {
       return Promise.resolve({ accepted: false, reason: '已有一条消息在排队，请稍后再发。' })
     }
@@ -701,7 +802,7 @@ export class HiveHost {
     const queue = this.submissions.followups
     const waiting = queue.get(this.peerDeviceId, key)
     const scope = this.inputState(key)
-    if (!scope || !waiting || signal.aborted || !this.feeds.ownerWatched(scope.feed)) return
+    if (!scope || !waiting || waiting.moving || signal.aborted || !this.feeds.ownerWatched(scope.feed)) return
     if (scope.active === waiting.after && scope.cwd === waiting.cwd) return
     if (!queue.take(this.peerDeviceId, key, waiting)) return
     this.feeds.wakeOwner(scope.feed)
@@ -740,9 +841,16 @@ export class HiveHost {
     let pendingId: string | undefined
     let lastQueued: string | undefined
     let offExpiry: (() => void) | undefined
-    const unsubscribe = () => offExpiry?.()
-    signal.addEventListener('abort', unsubscribe, { once: true })
     const feed = view.feed
+    const controls = process.env.DSH_GO_DESKTOP_QUEUE === '1' && key.startsWith('codex/')
+    const desktop = controls && this.peer.hiveQueue ? new DesktopQueueWatch(
+      () => this.inputState(key)?.feed === feed && this.observers.has(key)
+        ? this.submissions.nativeQueue(this.peerDeviceId, key) : new Map<string, string>(),
+      async ids => (await this.desktopRows(key, feed, ids, undefined, signal))?.items,
+      () => this.feeds.wakeOwner(feed),
+    ) : undefined
+    const unsubscribe = () => { offExpiry?.(); desktop?.stop() }
+    signal.addEventListener('abort', unsubscribe, { once: true })
     let modeState: string | undefined
     let drafts = !initial && key.startsWith('codex/') ? new DraftDelivery() : undefined
     try {
@@ -774,9 +882,15 @@ export class HiveHost {
         const waiting = scope && this.submissions.followups.get(this.peerDeviceId, key)
         const queuedInput = waiting && scope?.cwd === waiting.cwd ? waiting.input : undefined
         const claimed = scope && this.submissions.queuedIds(this.peerDeviceId, key)
-        if (claimed?.length && claimed.at(-1) !== lastQueued) {
+        const native = desktop?.snapshot()
+        const fresh = !!claimed?.length && claimed.at(-1) !== lastQueued
+        if (fresh || native?.changed || queuedInput?.clientMessageId !== pendingId) {
+          const canSteer = controls ? !!session && !!scope?.active && scope.active === waiting?.after : undefined
+          const event = pendingEvent(queuedInput, canSteer, native?.rows)
+          delivered = [claimed?.length ? { ...event, claimed } : event, ...delivered]
+        }
+        if (fresh) {
           lastQueued = claimed.at(-1)
-          delivered = [{ ...pendingEvent(queuedInput), claimed }, ...delivered]
           if (!first) delivered.push({ type: 'notice', level: 'info', text: '消息已在电脑端 Codex 排队，按原会话的模型与权限执行。' })
         }
         if (queuedInput?.clientMessageId !== pendingId) {
@@ -788,9 +902,8 @@ export class HiveHost {
               this.feeds.wakeOwner(feed)
             }
           }) : undefined
-          delivered = [pendingEvent(queuedInput), ...delivered]
         }
-        if (waiting && (scope?.active !== waiting.after || scope.cwd !== waiting.cwd)) {
+        if (waiting && !waiting.moving && (scope?.active !== waiting.after || scope.cwd !== waiting.cwd)) {
           setImmediate(() => { void this.drainGo(key, signal) })
         }
         // Go consumes capabilities on the first frame only. Project later
@@ -1210,6 +1323,12 @@ export class HiveHost {
       const args = record(envelope.args)
       const request = record(args.request)
       if (request.op === 'model' || request.op === 'effort') return this.configure(payload)
+      if (request.op === 'queue-action' && process.env.DSH_GO_DESKTOP_QUEUE === '1') {
+        const parsed = queueEnvelope.safeParse(payload)
+        if (!parsed.success) return rejectedRequest(payload, parsed.error.issues[0]!, logger)
+        try { return { ok: true, result: await this.queueAction(parsed.data.args.request) } }
+        catch { return { ok: false, error: { code: 'submission-unknown', message: '操作未确认，请检查对话，避免重复发送。' } } }
+      }
       if (request.op === 'open' && !('feed' in request)) {
         payload = { ...envelope, args: { ...args, request: { ...request, feed: true } } }
       }
@@ -1218,6 +1337,10 @@ export class HiveHost {
     if (!parsed.success) return rejectedRequest(payload, parsed.error.issues[0]!, logger)
     try {
       const req = parsed.data.args.request
+      if (req.op === 'submit' && req.placement === 'steer' &&
+        (!this.directGo || !req.key.startsWith('codex/') || process.env.DSH_GO_DESKTOP_QUEUE !== '1')) {
+        return { ok: false, error: { code: 'unsupported', message: 'This session does not support steering.' } }
+      }
       if (this.directGo && req.op === 'submit' && req.key.startsWith('codex/')) {
         const result = await this.submissions.once(this.peerDeviceId, req.key, req.input.clientMessageId, () => this.submitGo(req))
         return { ok: true, result }

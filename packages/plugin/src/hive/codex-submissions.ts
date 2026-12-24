@@ -5,7 +5,7 @@ export class SubmissionUnknown extends Error {}
 
 interface Receipt {
   accepted?: boolean
-  queued?: { peer: string; key: string; message: string }
+  queued?: { peer: string; key: string; message: string; native?: { clientId: string; queueId: string } }
   prompt?: { peer: string; key: string; turnId: string; message: string }
   expires: number
   pending: Promise<unknown>
@@ -20,9 +20,31 @@ export class CodexSubmissions {
 
   // An acknowledgement from Codex's native queue is not evidence that a
   // turn started. Reconcile the phone's pending bubble without a fake turn.
-  confirmQueued(peer: string, key: string, message: string) {
+  confirmQueued(peer: string, key: string, message: string, native?: { clientId: string; queueId: string }) {
     const receipt = this.entries.get(JSON.stringify([peer, key, message]))
-    if (receipt) receipt.queued = { peer, key, message }
+    if (receipt) receipt.queued = { peer, key, message, native }
+  }
+
+  nativeQueue(peer: string, key: string) {
+    const ids = new Map<string, string>()
+    for (const receipt of this.entries.values()) {
+      const row = receipt.queued
+      if (receipt.expires > Date.now() && row?.peer === peer && row.key === key && row.native) {
+        ids.set(row.native.clientId, row.native.queueId)
+      }
+    }
+    return ids
+  }
+
+  // A list reply may race a new enqueue. Retire only the exact receipts
+  // queried, preserving duplicate suppression even after removal.
+  reconcileQueue(peer: string, key: string, queried: ReadonlyMap<string, string>, live: Set<string>) {
+    for (const receipt of this.entries.values()) {
+      const row = receipt.queued
+      if (row?.peer !== peer || row.key !== key || !row.native) continue
+      const { clientId, queueId } = row.native
+      if (queried.get(clientId) === queueId && !live.has(clientId)) delete row.native
+    }
   }
 
   queuedIds(peer: string, key: string): string[] {

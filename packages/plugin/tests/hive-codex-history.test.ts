@@ -205,11 +205,118 @@ describe('private Go handoff to the desktop queue', () => {
     })
   })
 
+  function liveQueue() {
+    const ledger = new Map<string, string>()
+    const rows: (typeof queuedSubmission)[] = []
+    const deletes: unknown[] = []
+    let count = 0
+    const serve = async (method: string, params: Record<string, unknown>) => {
+      if (method === 'thread/read') return { thread }
+      if (method === 'thread/queue/list') return { data: rows.slice(), nextCursor: null }
+      if (method === 'thread/queue/add') {
+        const item = { ...queuedSubmission, id: 'item-' + (++count), clientUserMessageId: String(params.clientUserMessageId) }
+        rows.push(item)
+        return { queuedSubmission: item }
+      }
+      if (method === 'thread/queue/delete') {
+        deletes.push(params)
+        const index = rows.findIndex(row => row.id === params.queuedSubmissionId)
+        if (index >= 0) rows.splice(index, 1)
+        return { deleted: index >= 0 }
+      }
+      throw new Error('unexpected method')
+    }
+    return { ledger, rows, deletes, serve }
+  }
+  const message = (index: number) => '12345678-1234-4567-89ab-123456789ab' + index
+
+  it('allows eight confirmed items per private queue, deletes the selected id and never re-adds a consumed item', async () => {
+    const { ledger, rows, deletes, serve } = liveQueue()
+    await withPeer(noTurns, async (peer, methods) => {
+      vi.stubEnv('DSH_GO_OWNER_WATCH', '1')
+      const send = (id: string) => peer.enqueueHivePrompt(threadId, cwd, id, input, current, ledger, value => ledger.set(id, value))
+      for (let i = 1; i <= 8; i++) expect(await send(message(i))).toBe(true)
+      expect(await send(message(3))).toBe(true)
+      expect(await send(message(9))).toBe(false)
+      expect(ledger.size).toBe(8)
+      expect(await peer.hiveQueue(threadId, cwd, ledger, current)).toEqual({
+        items: rows.map(row => ({ clientId: row.clientUserMessageId, text: 'hello', imageCount: 1 })),
+      })
+      const result = await peer.hiveQueue(threadId, cwd, ledger, current, message(4))
+      expect(result?.deleted).toBe(true)
+      expect(result?.items.map(item => item.clientId)).toEqual([1, 2, 3, 5, 6, 7, 8].map(message))
+      expect(deletes).toEqual([{ threadId, queuedSubmissionId: 'item-4' }])
+      expect(methods.slice(-2)).toEqual(['thread/queue/delete', 'thread/queue/list'])
+      expect(await peer.hiveQueue(threadId, cwd, ledger, current, message(4))).toMatchObject({ deleted: false })
+      expect(await send(message(4))).toBe(false)
+      expect(await send(message(9))).toBe(true)
+      expect(deletes).toHaveLength(1)
+      expect(methods.filter(method => method === 'thread/queue/add')).toHaveLength(9)
+      await expect(peer.call({ method: 'thread/queue/delete', params: { threadId, queuedSubmissionId: 'item-1' } }))
+        .rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+    }, serve)
+  })
+
+  it('keeps receipts bound to one device, thread and queue id, even with copied ledgers or identical prompts', async () => {
+    const { ledger, rows, deletes, serve } = liveQueue()
+    await withPeer(noTurns, async (peer, methods, domain) => {
+      vi.stubEnv('DSH_GO_OWNER_WATCH', '1')
+      const id = message(1)
+      expect(await peer.enqueueHivePrompt(threadId, cwd, id, input, current, ledger, value => ledger.set(id, value))).toBe(true)
+      const other = domain.createPeer({ connectionId: 'guest', peerDeviceId: 'other' }, async () => undefined)!
+      expect(await other.hiveQueue(threadId, cwd, ledger, current)).toEqual({ items: [] })
+      expect(await other.hiveQueue(threadId, cwd, ledger, current, id)).toBeUndefined()
+      expect(await other.enqueueHivePrompt(threadId, cwd, message(2), input, current, ledger)).toBe(false)
+      expect(await peer.hiveQueue(threadId, cwd, ledger, () => false, id)).toBeUndefined()
+      expect(await peer.hiveQueue(threadId, scratch.cwd, ledger, current, id)).toBeUndefined()
+      const foreign = { ...queuedSubmission, id: 'elsewhere', clientUserMessageId: message(2) }
+      rows.push(foreign)
+      ledger.set(message(2), foreign.id)
+      expect(await peer.hiveQueue(threadId, cwd, ledger, current)).toEqual({
+        items: [{ clientId: id, text: 'hello', imageCount: 1 }],
+      })
+      expect(await peer.hiveQueue(threadId, cwd, ledger, current, message(2))).toBeUndefined()
+      expect(await peer.enqueueHivePrompt(threadId, cwd, message(3), input, current, ledger)).toBe(false)
+      rows[0] = { ...rows[0]!, id: 'replaced' }
+      expect(await peer.hiveQueue(threadId, cwd, ledger, current, id)).toEqual({ items: [], deleted: false })
+      rows.push({ ...rows[0]!, id: 'item-1' })
+      expect(await peer.hiveQueue(threadId, cwd, ledger, current, id)).toBeUndefined()
+      expect(deletes).toHaveLength(0)
+      expect(methods.filter(method => method === 'thread/queue/add')).toHaveLength(1)
+    }, serve)
+  })
+
+  it.each(['lost', 'revoked', 'stale'])('never retries an uncertain delete after %s', async outcome => {
+    const { ledger, rows, serve } = liveQueue()
+    let active = true
+    await withPeer(noTurns, async (peer, methods) => {
+      vi.stubEnv('DSH_GO_OWNER_WATCH', '1')
+      const id = message(1)
+      expect(await peer.enqueueHivePrompt(threadId, cwd, id, input, current, ledger, value => ledger.set(id, value))).toBe(true)
+      rows[0]!.input = [{ type: 'text', text: 'hello data:image/png;base64,SECRET ' + 'x'.repeat(900), text_elements: [] }]
+      const response = await peer.hiveQueue(threadId, cwd, ledger, current)
+      expect(response?.items[0]?.text.length).toBeLessThanOrEqual(512)
+      expect(JSON.stringify(response)).not.toContain('SECRET')
+      const first = peer.hiveQueue(threadId, cwd, ledger, () => active, id)
+      expect(await peer.hiveQueue(threadId, cwd, ledger, current, id)).toBeUndefined()
+      await expect(first).rejects.toMatchObject({ code: 'CODEX_QUEUE_UNCONFIRMED' })
+      expect(await peer.hiveQueue(threadId, cwd, ledger, current, id)).toBeUndefined()
+      expect(methods.filter(method => method === 'thread/queue/delete')).toHaveLength(1)
+      expect(methods).not.toContain('thread/queue/start')
+    }, async (method, params) => {
+      if (method !== 'thread/queue/delete') return serve(method, params)
+      if (outcome === 'lost') throw new Error('missing receipt')
+      if (outcome === 'revoked') active = false
+      return { deleted: true }
+    })
+  })
+
   it.each(['timeout', 'mismatch', 'revoked'])('never retries an ambiguous add after %s', async outcome => {
     let valid = true
     await withPeer(noTurns, async (peer, methods) => {
       vi.stubEnv('DSH_GO_OWNER_WATCH', '1')
       await expect(peer.enqueueHivePrompt(threadId, cwd, clientUserMessageId, input, () => valid)).rejects.toThrow()
+      expect(await peer.enqueueHivePrompt(threadId, cwd, clientUserMessageId, input, current)).toBe(false)
       expect(methods.filter(method => method === 'thread/queue/add')).toHaveLength(1)
     }, async method => {
       if (method === 'thread/read') return { thread }
