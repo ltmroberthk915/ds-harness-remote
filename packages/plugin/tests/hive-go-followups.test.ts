@@ -56,8 +56,14 @@ it('waits for the exact desktop turn, survives a fresh transport and sends the i
   expect(JSON.stringify(await stranger.next())).not.toContain('queued')
   expect(stranger.peer.call).not.toHaveBeenCalled()
   const fresh = phone(ledger, { lastFinishedTurnId: 'desktop' })
+  const begin = vi.fn(async (params: unknown, dispatch: () => void) => {
+    dispatch()
+    return fresh.peer.call({ method: 'turn/start', params })
+  })
+  Object.assign(fresh.peer, { startHiveTurn: begin })
   expect(JSON.stringify(await fresh.next())).toContain('queued')
   await vi.waitFor(() => expect(fresh.peer.call).toHaveBeenCalledTimes(2))
+  expect(begin).toHaveBeenCalledOnce()
   expect(fresh.peer.call).toHaveBeenLastCalledWith({ method: 'turn/start', params: {
     threadId: 'chat', input: [{ type: 'image', mediaType: 'image/png', data: png }],
   } })
@@ -66,6 +72,28 @@ it('waits for the exact desktop turn, survives a fresh transport and sends the i
   expect(frame.events).toContainEqual(expect.objectContaining({ type: 'user.message', id: 'queued', text: '[图片 × 1]' }))
   expect(await fresh.submit()).toMatchObject({ result: { accepted: false } })
   expect(fresh.peer.call).toHaveBeenCalledTimes(2)
+})
+
+it('does not send queued images when the owner loses the private role during Codex authorization', async () => {
+  const ledger = new CodexSubmissions()
+  const first = phone(ledger, { activeTurnId: 'desktop' })
+  await first.next()
+  expect(await first.submit()).toMatchObject({ result: { accepted: true } })
+  first.close()
+  const fresh = phone(ledger, { lastFinishedTurnId: 'desktop' })
+  const sent = vi.fn()
+  const begin = vi.fn(async (_params: unknown, dispatch: () => void) => {
+    fresh.host.watch(wrap({ node: 'room', hiveOnly: true }), new AbortController().signal)
+    dispatch()
+    sent()
+    return { turn: { id: 'unexpected' } }
+  })
+  Object.assign(fresh.peer, { startHiveTurn: begin })
+  await fresh.next()
+  await vi.waitFor(() => expect(begin).toHaveBeenCalledOnce())
+  expect(sent).not.toHaveBeenCalled()
+  expect(fresh.peer.call.mock.calls).toEqual([[{ method: 'thread/resume', params: { threadId: 'chat' } }]])
+  expect(ledger.promptIds('mine', key).size).toBe(0)
 })
 
 it('refuses to promote on timeout, mismatch, revoked scope or a replacement while preparing the writer', async () => {

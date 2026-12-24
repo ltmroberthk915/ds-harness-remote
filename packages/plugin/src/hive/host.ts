@@ -105,7 +105,7 @@ const hiveSubscription = z.object({
     }).strict(),
   }).strict(),
 }).strict()
-type Peer = Pick<CodexPeerBridge, 'call' | 'openStream' | 'closeStream' | 'respond'> & Partial<Pick<CodexPeerBridge, 'readHiveHistory' | 'readHivePicture' | 'enqueueHivePrompt' | 'probeHiveDesktop' | 'hiveRevision'>>
+type Peer = Pick<CodexPeerBridge, 'call' | 'openStream' | 'closeStream' | 'respond'> & Partial<Pick<CodexPeerBridge, 'readHiveHistory' | 'readHivePicture' | 'enqueueHivePrompt' | 'probeHiveDesktop' | 'hiveRevision' | 'startHiveTurn'>>
 type Claim = NonNullable<ReturnType<CodexObservers['claim']>>
 type AcpPeer = Pick<AcpPeerBridge, 'hasStreamFor' | 'call' | 'callHive' | 'openStream' | 'closeStream' | 'respond'>
 interface Agent { id: string; label: string; acp?: string }
@@ -624,7 +624,7 @@ export class HiveHost {
       this.feeds.wakeOwner(scope.feed)
       return Promise.resolve({ accepted: true })
     }
-    return this.dispatch(req)
+    return this.dispatch(req, undefined, undefined, true)
   }
 
   // Drain only on an authenticated watch, after a positive matching turn
@@ -640,7 +640,7 @@ export class HiveHost {
     let warning = '对话已变化或未确认上一轮正常结束，排队消息未发送，请重新选择附件再发送。'
     if (!scope.busy && scope.finished === waiting.after && scope.cwd === waiting.cwd) {
       try {
-        const result = await this.dispatch({ op: 'submit', key, input: waiting.input }, undefined, waiting.after)
+        const result = await this.dispatch({ op: 'submit', key, input: waiting.input }, undefined, waiting.after, true)
         if (record(result).accepted === true) return
         warning = string(record(result).reason) ?? warning
       } catch (error) {
@@ -659,10 +659,10 @@ export class HiveHost {
     await new Promise<void>(resolve => setImmediate(resolve))
     if (signal.aborted || !this.directGo) return
     const view = record(await this.dispatch({ op: 'attach', key, feed: true }))
-    const session = this.sessions.get(key)
+    const initial = this.sessions.get(key)
     if (signal.aborted || !this.directGo) return
-    if (view.key !== key || typeof view.feed !== 'string' || session?.visitor || session?.room
-      || (!session && !this.observers.has(key))) throw new NotLive()
+    if (view.key !== key || typeof view.feed !== 'string' || initial?.visitor || initial?.room
+      || (!initial && !this.observers.has(key))) throw new NotLive()
     const readMs = Date.now() - started
     logger?.info('Go chat snapshot ready', { readMs, relay: mode?.() === 'Relay' })
     let first = true
@@ -674,7 +674,8 @@ export class HiveHost {
     const unsubscribe = () => offExpiry?.()
     signal.addEventListener('abort', unsubscribe, { once: true })
     const feed = view.feed
-    const drafts = !session && key.startsWith('codex/') ? new DraftDelivery() : undefined
+    let modeState: string | undefined
+    let drafts = !initial && key.startsWith('codex/') ? new DraftDelivery() : undefined
     try {
       for await (const change of this.feeds.ownerEvents(view.feed, signal)) {
         if (signal.aborted || change.reset) return // Go reattaches on stream loss.
@@ -682,6 +683,11 @@ export class HiveHost {
           if (!first) yield { op: 'closed', reason: 'ended' }
           return
         }
+        // Promotion deliberately retains the feed. A writer now owns its
+        // deltas, including turn status, so stop projecting observer drafts.
+        const session = this.sessions.get(key)
+        if (session && (session.feed !== view.feed || session.visitor || session.room)) return
+        if (session) drafts = undefined
         const status = record(change.state)
         const current = { ...view, ...status }
         const prefix = first ? session?.replay ?? this.observers.earlier(key) : []
@@ -714,6 +720,17 @@ export class HiveHost {
         if (waiting && (scope?.active !== waiting.after || scope.cwd !== waiting.cwd)) {
           setImmediate(() => { void this.drainGo(key, signal) })
         }
+        // Go consumes capabilities on the first frame only. Project later
+        // native mode changes as the same event it accepts for a local bypass.
+        const capabilities = record(current.capabilities)
+        const modeId = string(record(capabilities.modes).current)
+        const synthetic = capabilities.syntheticBypass === true
+        const nextMode = JSON.stringify([modeId, synthetic])
+        if (!snapshot && modeId && modeState !== nextMode && !delivered.some(event => {
+          const row = record(event)
+          return row.type === 'mode.changed' && row.modeId === modeId && row.synthetic === synthetic
+        })) delivered = [...delivered, { type: 'mode.changed', modeId, synthetic }]
+        modeState = nextMode
         if (!snapshot && !delivered.length && title === nextTitle && nextState === turnState) continue
         const stateChanged = nextState !== turnState
         turnState = nextState
@@ -1151,7 +1168,7 @@ export class HiveHost {
     }
   }
 
-  private async dispatch(req: z.infer<typeof hiveRequest>, visitor?: VisitingSeat, after?: string): Promise<unknown> {
+  private async dispatch(req: z.infer<typeof hiveRequest>, visitor?: VisitingSeat, after?: string, trackedSubmit = false): Promise<unknown> {
     if (this.closed) throw new Error('closed')
     if (req.op === 'list') return {
       // Go already supplies the native DSH drawer. Keep explicit probes and Hive seats available.
@@ -1347,14 +1364,21 @@ export class HiveHost {
       }
       session.submitted.add(clientMessageId)
       session.busy = true
-      const turn = ++session.turn
-      const refs = images && this.pictures.project(req.key, codexInput(text, images))
-      session.emit('user.message', { id: clientMessageId, anchor: clientMessageId, text: promptLabel(text, images?.length ?? 0),
-        source: 'user', blocks: [], ...(refs?.length ? { images: refs } : {}) })
-      session.emit('turn.start', { origin: 'user' })
-      session.state()
-      this.publish()
+      let dispatched = false
+      let turn = session.turn
+      const announce = () => {
+        dispatched = true
+        turn = ++session.turn
+        const refs = images && this.pictures.project(req.key, codexInput(text, images))
+        session.emit('user.message', { id: clientMessageId, anchor: clientMessageId, text: promptLabel(text, images?.length ?? 0),
+          source: 'user', blocks: [], ...(refs?.length ? { images: refs } : {}) })
+        session.emit('turn.start', { origin: 'user' })
+        session.state()
+        this.publish()
+      }
+      const guarded = trackedSubmit && session.agent.id === 'codex' && this.peer.startHiveTurn
       try {
+        if (!guarded) announce()
         if (session.native) {
           await session.native.submit(text)
           return { accepted: true }
@@ -1365,17 +1389,34 @@ export class HiveHost {
           if (session.busy && session.turn === turn) session.turnId = string(reply.turnId) ?? String(turn)
           return { accepted: true }
         }
-        const result = record(await this.peer.call({ method: 'turn/start', params: { threadId, input: codexInput(text, images) } }))
+        const params = { threadId, input: codexInput(text, images) }
+        const result = record(guarded
+          ? await guarded.call(this.peer, params, () => {
+            if (this.closed || !this.directGo || !this.available() || this.sessions.get(req.key) !== session ||
+              session.turnId || !session.busy || session.turn !== turn ||
+              (after && !this.feeds.ownerWatched(session.feed))) {
+              throw new Error('scope-changed')
+            }
+            announce()
+          })
+          : await this.peer.call({ method: 'turn/start', params }))
         const turnId = string(record(result.turn).id)
-        if (turnId && this.directGo) this.submissions.confirm(this.peerDeviceId, req.key, clientMessageId, turnId)
+        if (turnId && trackedSubmit) this.submissions.confirm(this.peerDeviceId, req.key, clientMessageId, turnId)
         if (session.busy && session.turn === turn) session.turnId ??= turnId
         return { accepted: true }
       } catch (error) {
+        // A local refusal has not emitted a prompt or reached the App
+        // Server. Release both guards so a later explicit retry can proceed.
+        if (!dispatched) {
+          session.submitted.delete(clientMessageId)
+          if (session.turn === turn && !session.turnId) session.busy = false
+          throw error
+        }
         if (session.busy && session.turn === turn && !session.turnId) {
           session.finish('failed')
           this.publish()
         }
-        if (this.directGo && session.agent.id === 'codex') throw new SubmissionUnknown()
+        if (trackedSubmit) throw new SubmissionUnknown()
         throw error
       }
     }
