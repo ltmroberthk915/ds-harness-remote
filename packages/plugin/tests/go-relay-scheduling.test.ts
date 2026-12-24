@@ -7,16 +7,17 @@ import type { RpcRouter } from '../src/rpc-router.js'
 import type { AuthenticatedPeerChannel } from '../src/types.js'
 
 const list = (id: string, endpoint = 'session/list') => createRpcRequest('harness.remote.call', { endpoint }, id)
-const watch = () => createRpcRequest('harness.remote.stream.open', {
-  endpoint: 'agentBackends/watch', streamId: 'chat', payload: { args: { request: { key: 'local-chat' } } },
-}, 'watch')
-const page = (seq: number) => createEvent('harness.remote.frame', {
-  streamId: 'chat', hasValue: true, value: { ...(seq === 1 ? { feed: 'chat' } : { op: 'events' }), events: [{ seq }] },
+const watch = (streamId = 'chat', id = 'watch') => createRpcRequest('harness.remote.stream.open', {
+  endpoint: 'agentBackends/watch', streamId, payload: { args: { request: { key: 'local-' + streamId } } },
+}, id)
+const page = (seq: number, streamId = 'chat') => createEvent('harness.remote.frame', {
+  streamId, hasValue: true, value: { ...(seq === 1 ? { feed: streamId } : { op: 'events' }), events: [{ seq }] },
 })
+const transferId = '77891648-6e4e-4a1b-a8b4-05f2560af50a'
 const transfer = (totalChunks: number, streamId = 'chat') => createEvent('harness.remote.frame', {
-  streamId, hasValue: true, transfer: { kind: 'chunked', transferId: 'snapshot', totalChunks, totalBytes: totalChunks * 512 * 1024 },
+  streamId, hasValue: true, transfer: { kind: 'chunked', transferId, totalChunks, totalBytes: totalChunks * 512 * 1024 },
 })
-const read = (index: number) => createRpcRequest('harness.remote.transfer.read', { transferId: 'snapshot', index }, 'chunk-' + index)
+const read = (index: number) => createRpcRequest('harness.remote.transfer.read', { transferId, index }, 'chunk-' + index)
 const follow = (streamId = 'dsh') => createRpcRequest('harness.remote.stream.open', {
   endpoint: 'session/follow', streamId, payload: { args: { request: { address: { sessionId: 's' } } } },
 }, 'open-' + streamId)
@@ -111,6 +112,49 @@ it('keeps the restored session in front when a separate node probe arrives late'
   await phone.publish(page(1))
   await vi.advanceTimersByTimeAsync(300)
   expect(phone.order()).toEqual(['watch', 'probe', 1, 'plugins'])
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it('keeps concurrent Go watches independent when the newer stream finishes before the first', async () => {
+  const phone = await fixture().connect()
+  phone.push(watch())
+  phone.push(watch('second', 'watch-2'))
+  phone.push(list('directory'))
+  await vi.advanceTimersByTimeAsync(100)
+  await phone.publish(page(1, 'second'))
+  phone.push(createRpcRequest('harness.remote.stream.close', { streamId: 'second' }, 'close-2'))
+  await vi.advanceTimersByTimeAsync(1_000)
+  expect(phone.order()).toEqual(['watch', 'watch-2', 1, 'close-2'])
+  await phone.publish(page(1))
+  await vi.advanceTimersByTimeAsync(100)
+  expect(phone.order()).toEqual(['watch', 'watch-2', 1, 'close-2', 1, 'directory'])
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it('protects negotiated 64 KiB pages across a v:0 probe, a rejected key and a valid Go restore', async () => {
+  const phone = await fixture(message => {
+    if (message.id === 'rejected') return Promise.resolve(createRpcError(message.id, 'INVALID_MESSAGE', 'invalid'))
+    if (message.id === 'compressed') return Promise.resolve(createRpcResponse(message.id,
+      { value: { goCatalogue: { version: 1, data: 'x'.repeat(64 * 1024) } } }))
+  }).connect()
+  phone.push(createRpcRequest('harness.remote.stream.open', {
+    endpoint: 'agentBackends/watch', streamId: 'probe', payload: { args: { request: { node: 'phone' } } },
+  }, 'probe'))
+  phone.push(createRpcRequest('harness.remote.call', {
+    endpoint: 'session/list', goCatalogue: { version: 1 },
+  }, 'compressed'))
+  await vi.advanceTimersByTimeAsync(100)
+  expect(phone.sent).toHaveLength(1)
+  await phone.publish(createEvent('harness.remote.frame', { streamId: 'probe', hasValue: true, value: { v: 0 } }))
+  phone.push(createRpcRequest('harness.remote.stream.close', { streamId: 'probe' }, 'close'))
+  phone.push(watch('bad', 'rejected'))
+  await vi.advanceTimersByTimeAsync(1_250)
+  expect(phone.sent).toHaveLength(4)
+  phone.push(watch())
+  await vi.advanceTimersByTimeAsync(750)
+  await phone.publish(page(1))
+  await vi.advanceTimersByTimeAsync(100)
+  expect(phone.sent.at(-1)).toMatchObject({ type: 'rpc.response', payload: { requestId: 'compressed' } })
   expect(vi.getTimerCount()).toBe(0)
 })
 
@@ -281,7 +325,7 @@ it('unblocks the queue on abandoned, closed and unrelated transfers without conf
   phone.push(read(0))
   await vi.advanceTimersByTimeAsync(90)
   expect(phone.sent.at(-1)).toMatchObject({ payload: { requestId: 'chunk-0' } })
-  phone.push(createRpcRequest('harness.remote.transfer.close', { transferId: 'snapshot' }, 'close'))
+  phone.push(createRpcRequest('harness.remote.transfer.close', { transferId }, 'close'))
   await vi.advanceTimersByTimeAsync(100)
   expect(phone.sent.at(-1)).toMatchObject({ payload: { requestId: 'cancelled' } })
 })
