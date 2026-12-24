@@ -8848,7 +8848,7 @@ ${value.slice(end)}`, prototype = Object.getPrototypeOf(element), setter = proto
     for (let index = 0; index < 3; index += 1)
       if (parsedLeft.core[index] !== parsedRight.core[index])
         return Math.sign(parsedLeft.core[index] - parsedRight.core[index]);
-    return comparePrerelease(parsedLeft.prerelease, parsedRight.prerelease);
+    return parsedRight.prerelease.length === 0 && /^go\.(?:0|[1-9]\d*)$/.test(parsedLeft.prerelease.join(".")) ? 0 : comparePrerelease(parsedLeft.prerelease, parsedRight.prerelease);
   }
 
   // packages/plugin/src/client/icons.ts
