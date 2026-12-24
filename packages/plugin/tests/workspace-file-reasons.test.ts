@@ -1,10 +1,12 @@
-import { mkdir, mkdtemp, open, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, mkdtemp, open, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { CodexWorkspaceBridge } from '../src/codex-workspace-bridge.js'
 import { HarnessRemoteBridge } from '../src/harness-remote-bridge.js'
+import { SafeLogger } from '../src/logging.js'
 import type { LocalTypertGateway } from '../src/typert-gateway-contract.js'
 import { createWorkspaceFixture } from './workspace-fixture.js'
 
@@ -34,11 +36,26 @@ async function fixture(prefix = '.dsh-workspace-reason-') {
   await writeFile(join(root, 'inside.txt'), 'inside')
   await writeFile(join(root, 'sub', 'nested.txt'), 'nested')
   await writeFile(join(outside, 'secret.txt'), 'secret')
-  await symlink(join(outside, 'secret.txt'), join(root, 'link.txt'))
+  const link = join(root, 'link.txt')
+  try {
+    await symlink(join(outside, 'secret.txt'), link, 'file')
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (process.platform !== 'win32' || (code !== 'EPERM' && code !== 'EACCES')) throw error
+    // Non-elevated Windows may prohibit file symlinks. A junction at the
+    // requested leaf still exercises lstat rejection and physical containment,
+    // separately from the ancestor link at dirlink/secret.txt.
+    await symlink(outside, link, 'junction')
+    expect((await lstat(link)).isSymbolicLink()).toBe(true)
+    expect(await realpath(link)).toBe(await realpath(outside))
+  }
   await symlink(outside, join(root, 'dirlink'), process.platform === 'win32' ? 'junction' : 'dir')
   const big = await open(join(root, 'big.bin'), 'w')
-  await big.truncate(5 * 1024 * 1024)
-  await big.close()
+  try {
+    await big.truncate(5 * 1024 * 1024)
+  } finally {
+    await big.close()
+  }
   const alias = join(base, 'alias')
   await symlink(root, alias, process.platform === 'win32' ? 'junction' : 'dir')
   return { root, alias, outside }
@@ -57,6 +74,71 @@ function bridgeFor(root: string, dispatch: LocalTypertGateway['dispatch']) {
 }
 
 describe('workspace file denial reasons', () => {
+  it('refuses only the exact optional Go UI probe before resolving a stale workspace', async () => {
+    const base = await createWorkspaceFixture('go-ui-')
+    directories.push(base)
+    const home = join(base, 'storage')
+    const file = (dir: string) => join(dir, 'dsh-go', 'ui.json')
+    const config = file(home)
+    const alias = join(base, 'alias')
+    await mkdir(join(home, 'dsh-go'), { recursive: true })
+    await writeFile(config, 'private contents')
+    await symlink(home, alias, process.platform === 'win32' ? 'junction' : 'dir')
+    await mkdir(join(base, 'dsh-go'))
+    await writeFile(file(base), 'public contents')
+    const info = vi.fn()
+    const warn = vi.fn()
+    const logger = new SafeLogger({ info, warn, debug: vi.fn(), error: vi.fn() })
+    const dispatch = vi.fn<LocalTypertGateway['dispatch']>(async () => ({ ok: true, value: { text: 'public contents' } }))
+    const resolveRoot = vi.fn(async (id: string) => id === 'live' ? base : id === 'stale' ? join(base, 'deleted') : undefined)
+    const bridge = new HarnessRemoteBridge(gateway(dispatch), vi.fn(), logger, undefined, undefined, undefined, resolveRoot)
+    const read = (args: Record<string, unknown>, endpoint = 'workspaceFiles/read') => bridge.call({ endpoint, payload: { args } })
+    const probe = { workspaceFileScopeId: 'stale', path: config, range: { offset: 1, limit: 5000 } }
+    const unavailable = { code: 'WORKSPACE_UNAVAILABLE', details: { reason: 'authority-unavailable' } }
+    const denied = { code: 'WORKSPACE_PATH_DENIED', details: { reason: 'outside-root' } }
+    try {
+      vi.stubEnv('DSH_HOME', home)
+      vi.stubEnv('DSH_GO_OWNER_WATCH', '1')
+      const unsupported = { ok: false, error: { code: 'workspace-file/unsupported', message: expect.any(String), details: {} } }
+      await expect(read(probe)).resolves.toEqual(unsupported)
+      await expect(read({ ...probe, path: file(join(homedir(), '.dsh')).replaceAll('\\', '/') })).resolves.toEqual(unsupported)
+      expect(resolveRoot).not.toHaveBeenCalled()
+      expect(warn).not.toHaveBeenCalled()
+      expect(info).toHaveBeenCalledTimes(2)
+      expect(JSON.stringify(info.mock.calls)).not.toMatch(/stale|go-ui-|ui\.json|private contents/u)
+
+      await runScenarios([
+        { name: 'relative', path: 'dsh-go/ui.json' },
+        { name: 'parent traversal', path: home + '/sub/../dsh-go/ui.json' },
+        { name: 'storage alias', path: file(alias) },
+        { name: 'unrelated preview', path: file(base) },
+        { name: 'different file', path: config + '.bak' },
+      ].map(({ name, path }) => ({ name, run: async () => {
+        await expect(read({ ...probe, path })).rejects.toMatchObject(unavailable)
+      } })))
+      await expect(read({ ...probe, range: { offset: 0, limit: 5000 } })).rejects.toMatchObject(unavailable)
+      await expect(read({ ...probe, extra: true })).rejects.toMatchObject(unavailable)
+      await expect(read({ ...probe, workspaceFileScopeId: 'codex:one' })).rejects.toMatchObject(unavailable)
+      await expect(read({ sessionId: 'stale', path: config })).rejects.toMatchObject(unavailable)
+      await expect(read({ path: config })).rejects.toMatchObject({ details: { reason: 'scope-missing' } })
+      await expect(read(probe, 'workspaceFiles/readBytes')).rejects.toMatchObject(unavailable)
+      await expect(read({ ...probe, workspaceFileScopeId: 'live', path: file(alias) })).rejects.toMatchObject(denied)
+      vi.stubEnv('DSH_GO_OWNER_WATCH', '0')
+      await expect(read(probe)).rejects.toMatchObject(unavailable)
+      await expect(read({ ...probe, workspaceFileScopeId: 'live' })).rejects.toMatchObject(denied)
+      expect(dispatch).not.toHaveBeenCalled()
+
+      vi.stubEnv('DSH_GO_OWNER_WATCH', '1')
+      await expect(read({ ...probe, workspaceFileScopeId: 'live', path: file(base) }))
+        .resolves.toEqual({ ok: true, value: { text: 'public contents' } })
+      expect(dispatch).toHaveBeenCalledOnce()
+      expect(dispatch).toHaveBeenCalledWith('workspaceFiles/read',
+        { args: { ...probe, workspaceFileScopeId: 'live', path: 'dsh-go/ui.json' } }, expect.any(AbortSignal))
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it.skipIf(process.platform === 'win32')('resolves sandbox downloads only for authorized file reads', async () => {
     const { root } = await fixture()
     const bridge = bridgeFor(root, vi.fn())

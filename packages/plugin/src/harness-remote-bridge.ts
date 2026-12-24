@@ -330,6 +330,27 @@ export const HARNESS_REMOTE_ALLOWLIST = [
 
 export type NativeWorkspaceResolver = (sessionId: string, signal: AbortSignal) => Promise<string | undefined>
 
+const goUiRead = z.object({ args: z.object({
+  workspaceFileScopeId: z.string().min(1).max(4096).regex(/^[^\s:/\\\0]+$/u),
+  path: z.string().min(1).max(4096),
+  range: z.object({
+    offset: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+    limit: z.number().int().positive().max(5_000),
+  }).strict().optional(),
+}).strict() }).strict()
+
+// Match only the two Host-defined spellings of Go's optional UI file. Do
+// not resolve client input, inspect storage or accept aliases by suffix.
+function isGoUiRead(payload: unknown): boolean {
+  const parsed = goUiRead.safeParse(payload)
+  if (!parsed.success) return false
+  const path = parsed.data.args.path
+  if (!isAbsolute(path) || path.split(/[/\\]/u).includes('..')) return false
+  const wire = (value: string) => process.platform === 'win32' ? value.replaceAll('\\', '/') : value
+  return [join(homedir(), '.dsh'), process.env.DSH_HOME].some(home =>
+    !!home && isAbsolute(home) && wire(path) === wire(join(home, 'dsh-go', 'ui.json')))
+}
+
 export const WORKSPACE_FILE_READ_ENDPOINTS = new Set([
   'workspaceFiles/read',
   'workspaceFiles/readBytes',
@@ -669,6 +690,17 @@ export class HarnessRemoteBridge {
       } else if (this.resolveWorkspaceRoot !== undefined
         && (WORKSPACE_FILE_READ_ENDPOINTS.has(params.endpoint) || OFFICE_RENDER_ENDPOINTS.has(params.endpoint)
           || params.endpoint === 'workspaceFiles/list')) {
+        // Go probes this protected file with whichever session is most recent.
+        // Advertise the unsupported read through the native carrier even if
+        // that session's old workspace no longer exists. Never return contents.
+        if (params.endpoint === 'workspaceFiles/read' && process.env.DSH_GO_OWNER_WATCH === '1'
+          && !binaryWorkspaceRead && options?.additional !== false && isGoUiRead(nativePayload)) {
+          signal.throwIfAborted()
+          this.logger?.info('Go UI settings read unsupported')
+          return { ok: false, error: {
+            code: 'workspace-file/unsupported', message: 'Remote UI settings are not supported.', details: {},
+          } }
+        }
         nativePayload = await this.assertNativeWorkspaceFileCall(params.endpoint, nativePayload, signal)
       }
       if (params.endpoint === 'session/prompt') {
